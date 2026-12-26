@@ -84,6 +84,7 @@ local INSTRUCTIONS = t_concat({
 	"To compare the open build with another (a guide, a saved build, a copy of itself), add it with compare_set and read the differences with compare_get.",
 	"import_character imports the user's own characters once they signed in on the Import/Export tab; only the user can sign in.",
 	"To see what an item, a rune, flasks or charms, passives, gems or Configuration options would change before changing anything, use simulate; to see how a number is made, read the Calcs tab with calcs_breakdown and break a cell down with its 'stat'.",
+	"To find out what to look for in a slot, or which slot to upgrade first, use items_wishlist (before trade_search).",
 	"For the trade site, trade_query builds the Items tab Trader's weighted search for a slot, trade_search runs a search and measures the listings on the build, and trade_price prices an item pasted from the game; the trade site allows few searches, so search only when the user asks.",
 	"For loadouts (a tree, an item set, a skill set and a configuration set that go together), read them with loadouts_get; loadouts_set switches loadouts and creates, copies, renames and deletes them as the Manage dialog does.",
 	"For the spectre and beast libraries (the monsters Spectre and Companion skills choose from), use skills_minions; then pick the main skill's minion with skills_set.",
@@ -219,8 +220,10 @@ local PROMPTS = {
 				"1. Read build_stats (resistances, attributes, Spirit, warnings) and items_get (the items equipped"
 					.. (args.slot and ", and the one in that slot" or "") .. ").",
 				args.slot and "2. Say what the current item gives and what the build lacks."
-					or "2. Pick the 2 or 3 slots most worth upgrading (a weak item, missing resistances or attributes) and say why.",
+					or "2. Pick the 2 or 3 slots most worth upgrading: items_wishlist without a slot says what each would gain; "
+					.. "weigh a weak item and missing resistances or attributes too, and say why.",
 				"3. Find candidates:",
+				"   - the modifiers to look for in the slot, and what each gives, with items_wishlist;",
 				"   - uniques and Path of Building's rare templates with items_db_search (sorted by the stat that matters);",
 				"   - an item made to order with items_craft, which returns its text;",
 				"   - the trade site: trade_query builds the Items tab Trader's weighted search for a slot, and trade_search runs "
@@ -853,7 +856,7 @@ end
 
 -- The tool files, one per area of the window (Modules/McpTools/<name>.lua).
 -- Each one loads on its own: a file that fails does not take the others down.
-local TOOL_FILES = { "Build", "Config", "Skills", "Items", "Tree",
+local TOOL_FILES = { "Goals", "Build", "Config", "Skills", "Items", "Tree",
 	"Compare",
 	"Import",
 	"Calcs",

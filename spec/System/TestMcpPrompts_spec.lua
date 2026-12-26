@@ -246,6 +246,14 @@ describe("MCP prompts", function()
 			assert.is_nil(text:find("ninja", 1, true))
 		end)
 
+		it("best_upgrade asks items_wishlist which slot to upgrade first and what to look for in it", function()
+			local plain = promptText("best_upgrade", McpProtocol.Object())
+			assert.is_truthy(plain:match("\n2%. [^\n]*items_wishlist"))
+			for _, text in ipairs({ plain, promptText("best_upgrade", { slot = "Ring 1" }) }) do
+				assert.is_truthy(text:match("\n3%. Find candidates:\n   %- [^\n]*items_wishlist"))
+			end
+		end)
+
 		it("puts the optional arguments in only when given", function()
 			assert.is_nil(promptText("analyze_build", { focus = " " }):find("focusing", 1, true))
 			local plain = promptText("best_upgrade", McpProtocol.Object())

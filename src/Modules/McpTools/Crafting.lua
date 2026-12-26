@@ -2,12 +2,14 @@
 --
 -- Module: MCP Tools - Crafting
 -- The Items tab's crafting: Craft item..., a crafted item's prefixes and suffixes, Add modifier... and Anoint...,
--- run on a stand-in for the tab, so its own item and dialogs are left as they are.
+-- run on a stand-in for the tab, so its own item and dialogs are left as they are. items_wishlist builds, with the
+-- same crafting, the rare item that would do most for the build in a slot.
 --
 local T = ...
 
 -- The Items tools' own helpers, so that items and slots read and choose here as there
 local choose = assert(T.ChooseInDropdown, "the Crafting tools need the Items tools")
+assert(T.Goals, "the Crafting tools need the goals")
 local findSlot = T.FindItemSlot
 local modLines = T.ItemModLines
 
@@ -39,8 +41,8 @@ local FRAME_MS = 50
 -- 2.4 s, the 240 Desecrated modifiers of an amulet in about 1.7 s; the window spreads that over frames.
 local SORT_TIMEOUT_SECONDS = 120
 
--- The sort running, by its deferred call's resolve: one at a time.
-local runningSort
+-- The sort or search running, by its deferred call's resolve, and what it is: one at a time.
+local runningSort, runningName
 
 local function clean(text)
 	return (StripEscapes(tostring(text)):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
@@ -159,6 +161,15 @@ local function itemRoll(range)
 	return range[1]
 end
 
+-- A modifier's lines at a roll (0 to 1, one for all its values or one per value).
+local function linesAt(mod, range)
+	local lines, lineRanges = { }, itemLib.getModLineRanges(mod, range)
+	for i, line in ipairs(mod) do
+		t_insert(lines, itemLib.applyRange(line, lineRanges[i]))
+	end
+	return lines
+end
+
 -- A crafted item's prefixes and suffixes as its dropdowns and roll sliders show them.
 local function affixSlots(proxy, item)
 	local slots = { }
@@ -173,11 +184,7 @@ local function affixSlots(proxy, item)
 				local position = type(chosen) == "table" and isValueInArray(chosen.modList, affix.modId)
 				entry.id = affix.modId
 				entry.affix = mod.affix
-				local lines, lineRanges = { }, itemLib.getModLineRanges(mod, affix.range or 0.5)
-				for i, line in ipairs(mod) do
-					t_insert(lines, itemLib.applyRange(line, lineRanges[i]))
-				end
-				entry.lines = T.Array(lines)
+				entry.lines = T.Array(linesAt(mod, affix.range or 0.5))
 				if position and #chosen.modList > 1 then
 					entry.tier = #chosen.modList - position + 1
 					entry.tiers = #chosen.modList
@@ -271,17 +278,17 @@ local function sortByValue(options)
 	end)
 end
 
--- Fail when the build changed since a sort started: another build opened (the build object is reused), or a
--- change waiting for the next frame's calculation.
-local function checkUnchanged(build, itemsTab, revision)
+-- Fail when the build changed since a sort (or 'what') started: another build opened (the build object is reused),
+-- or a change waiting for the next frame's calculation.
+local function checkUnchanged(build, itemsTab, revision, what)
 	if main.mode ~= "BUILD" or build.itemsTab ~= itemsTab or build.buildFlag or build.outputRevision ~= revision then
-		T.Fail("The build changed while the sort ran; run it again.")
+		T.Fail("The build changed while the %s ran; run it again.", what or "sort")
 	end
 end
 
 local function checkNoSortRunning()
 	if runningSort and not T.Answered(runningSort) then
-		T.Fail("A sort by a stat is still running; wait for its answer, then try again.")
+		T.Fail("%s is still running; wait for its answer, then try again.", runningName)
 	end
 end
 
@@ -290,7 +297,7 @@ end
 local function measureOptions(build, options, measure, finish)
 	checkNoSortRunning()
 	return T.Defer(function(resolve)
-		runningSort = resolve
+		runningSort, runningName = resolve, "A sort by a stat"
 		local itemsTab, revision = build.itemsTab, build.outputRevision
 		local done = 0
 		return function()
@@ -881,7 +888,7 @@ local function sortNotables(build, list, finish)
 	checkNoSortRunning()
 	local builder = coroutine.create(list.ListBuilder)
 	return T.Defer(function(resolve)
-		runningSort = resolve
+		runningSort, runningName = resolve, "A sort by a stat"
 		local itemsTab, revision = build.itemsTab, build.outputRevision
 		local values, theirs = { }, { }
 		local NONE = { }
@@ -1018,5 +1025,554 @@ T.Tool {
 		local item, slotName = startItem(build, args)
 		local proxy = standIn(build.itemsTab, item, slotName)
 		return actions[action](build, args, item, proxy, slotName)
+	end,
+}
+
+------------------------------------------------------------------------------
+-- Wished items
+------------------------------------------------------------------------------
+
+-- How many bases the search fills, those that do the most bare: the best one bare is often not the best one full.
+local FILLED_BASES = 3
+-- As it fills an item, at least this many of each list are measured again, and on until none left could win.
+local REMEASURED = 3
+-- How many other bases what was chosen is tried on, the best first, and how many times at most, as a better one is
+-- filled up in turn.
+local OTHER_BASES = 12
+local ROUNDS = 3
+-- A search of every slot starts no other one after this long, so that a heavy build gets an answer in time as well.
+local LAST_SLOT_MS = 90 * 1000
+-- An answer about every slot holds up to about 20 of them, each a few hundred bytes.
+local WISH_MAX_BYTES = 32 * 1024
+
+-- The gear slots besides the weapons, by their names without a number.
+local GEAR = { ["Helmet"] = true, ["Body Armour"] = true, ["Gloves"] = true, ["Boots"] = true, ["Amulet"] = true,
+	["Ring"] = true, ["Belt"] = true }
+
+-- What a slot takes: a jewel, a weapon or off-hand, or its own name's base type ("Ring 2" takes a Ring); nil for
+-- flasks, charms and the others, which nothing is looked for in.
+local function slotType(build, slot)
+	if slot.nodeId then
+		local node = build.spec.nodes[slot.nodeId]
+		return not (node and node.charmSocket) and "Jewel" or nil
+	elseif slot.slotName:find("Jewel Socket") then
+		return "Jewel"
+	elseif slot.weaponSet then
+		return "Weapon"
+	end
+	local name = slot.slotName:gsub(" %d$", "")
+	return GEAR[name] and name or nil
+end
+
+-- Why nothing can be looked for in a slot, to follow "is"; nil when something can.
+local function whyNot(build, slot, kind, base)
+	if slot.weaponSet and slot.weaponSet ~= build.calcsTab.mainEnv.weaponSet then
+		return "in the weapon set the calculation does not use"
+	elseif kind == "Weapon" and not base and not build.itemsTab.items[slot.selItemId] then
+		return "empty, so there is no type of weapon to look for without a 'base'"
+	end
+end
+
+-- A new rare of a base as "Craft item..." makes one, without opening the dialog: its implicits with their tags, the
+-- augment sockets of a martial weapon or armour (for runes to be copied into), its jewel sockets and variant, and no
+-- prefix or suffix yet.
+local function wishedRare(entry)
+	local base = entry.base
+	local lines = { "Rarity: RARE", "Wanted", entry.name }
+	-- Some bases share a name (the Two-Stone Rings)
+	if #(data.itemBasesByName[entry.name] or { }) > 1 then
+		t_insert(lines, "Base Type Id: " .. base.id)
+	end
+	t_insert(lines, "Crafted: true")
+	if base.socketLimit and (base.weapon or base.armour or base.tags.wand or base.tags.staff or base.tags.sceptre) then
+		t_insert(lines, "Sockets: " .. ("S "):rep(base.socketLimit):sub(1, -2))
+		for _ = 1, base.socketLimit do
+			t_insert(lines, "Rune: None")
+		end
+	end
+	if base.jewelSocketLimit then
+		t_insert(lines, "Sockets: " .. ("J "):rep(base.jewelSocketLimit):sub(1, -2))
+	end
+	if base.variantList then
+		for _, variant in ipairs(base.variantList) do
+			t_insert(lines, "Variant: " .. variant)
+		end
+		t_insert(lines, "Selected Variant: 1")
+	end
+	local implicits = { }
+	for line in (base.implicit or ""):gmatch("[^\n]+") do
+		local tags = base.implicitModTypes and base.implicitModTypes[#implicits + 1]
+		t_insert(implicits, tags and tags[1] and s_format("{tags:%s}%s", t_concat(tags, ","), line) or line)
+	end
+	t_insert(lines, "Implicits: " .. #implicits)
+	for _, line in ipairs(implicits) do
+		t_insert(lines, line)
+	end
+	local item = new("Item"):Item(t_concat(lines, "\n"))
+	item:NormaliseQuality()
+	item:BuildAndParseRaw()
+	return item
+end
+
+-- The bases of a type worth measuring: of each kind (sub type, implicits, runeforged) the two of the highest level
+-- up to maxLevel. Time-Lost jewels are left out.
+local function basesOfType(build, baseType, maxLevel)
+	local kinds, order = { }, { }
+	for _, typeName in ipairs(build.data.itemBaseTypeList) do
+		for _, entry in ipairs(build.data.itemBaseLists[typeName]) do
+			local base = entry.base
+			local level = base.req and base.req.level or 0
+			if base.type == baseType and base.subType ~= "Radius" and not base.hidden and level <= maxLevel then
+				local key = t_concat({ typeName, base.subType or "", ((base.implicit or ""):gsub("[%d%.]+", "#")),
+					itemLib.getRuneforgedPrefix(entry.name) or "" }, "|")
+				if not kinds[key] then
+					kinds[key] = { }
+					t_insert(order, key)
+				end
+				t_insert(kinds[key], { entry = entry, level = level })
+			end
+		end
+	end
+	local entries = { }
+	for _, key in ipairs(order) do
+		t_sort(kinds[key], function(a, b)
+			if a.level ~= b.level then
+				return a.level > b.level
+			end
+			return a.entry.name < b.entry.name
+		end)
+		for i = 1, m_min(2, #kinds[key]) do
+			t_insert(entries, kinds[key][i].entry)
+		end
+	end
+	return entries
+end
+
+-- The wished rares a slot's search measures, with the worn item's anoint and runes.
+local function wishedBases(itemsTab, slot, entries)
+	local bases = { }
+	for _, entry in ipairs(entries) do
+		local item = wishedRare(entry)
+		if itemsTab:IsItemValidForSlot(item, slot.slotName) then
+			itemsTab:CopyAnointsAndAugments(item, true, true, slot.slotName)
+			t_insert(bases, { name = entry.name, item = item })
+		end
+	end
+	return bases
+end
+
+-- The option of a prefix or suffix dropdown at a quality (0 to 1), as its slider sets it: the mod that far up its
+-- tiers and the roll that far into the tier's range. A jewel's options are single mods.
+local function atQuality(item, entry, quality)
+	if entry.modId then
+		return entry.modId, quality
+	end
+	local position = 1 + round((#entry.modList - 1) * quality)
+	return entry.modList[position], verifyRange(item, entry, quality, position)
+end
+
+-- A copy of a crafted item with 'change' made to it, crafted again.
+local function remake(item, change)
+	local copy = new("Item"):Item(item:BuildRaw())
+	change(copy)
+	copy:Craft()
+	copy:BuildAndParseRaw()
+	return copy
+end
+
+-- visit(table, index, mod id or nil) for every prefix and suffix of a crafted item.
+local function eachAffix(item, visit)
+	for _, outputTable in ipairs({ "prefixes", "suffixes" }) do
+		for index = 1, item[outputTable].limit or (item.affixLimit / 2) do
+			local affix = item[outputTable][index]
+			visit(outputTable, index, affix and affix.modId ~= "None" and affix.modId or nil)
+		end
+	end
+end
+
+-- The same modifiers on another base, or nil when one cannot be on it.
+local function onBase(item, other)
+	local fits = true
+	local copy = remake(other, function(made)
+		eachAffix(made, function(outputTable, index)
+			local affix = item[outputTable][index]
+			if affix and affix.modId ~= "None" then
+				local mod = made.affixes[affix.modId]
+				if not mod or made:GetModSpawnWeight(mod) <= 0 then
+					fits = false
+				else
+					made[outputTable][index] = { modId = affix.modId, range = affix.range }
+				end
+			end
+		end)
+	end)
+	return fits and copy or nil
+end
+
+local function byValue(a, b)
+	if a.value ~= b.value then
+		return a.value > b.value
+	end
+	return a.id < b.id
+end
+
+-- The rare the search reaches from one of the bases, with its score. The base is filled modifier by modifier, each the
+-- one that gains most at the quality; then each place is tried once against the rest of its list, and what was chosen
+-- is tried on the other bases. From a better one it goes on in the same way.
+local function fillFrom(base, bases, proxy, quality, score)
+	local item, itemScore = base.item, base.value
+	-- Each modifier's gain when it was last measured on the way to a full item, and its roll at the quality
+	local gains, rolls = { prefixes = { }, suffixes = { } }, { }
+	-- The best of a place's list in it. A modifier's gain seldom grows as others are added, so those measured before
+	-- are measured again from the best down: REMEASURED of the list, and on until none left could win.
+	local function tryPlace(outputTable, index, swap)
+		local current = item[outputTable][index] and item[outputTable][index].modId
+		local list = { }
+		for _, entry in ipairs(affixControl(proxy, item, outputTable, index).list) do
+			if type(entry) == "table" then
+				local modId, roll = atQuality(item, entry, quality)
+				if modId ~= current then
+					rolls[modId] = roll
+					t_insert(list, { id = modId, value = gains[outputTable][modId] or m_huge })
+				end
+			end
+		end
+		t_sort(list, byValue)
+		local best
+		for i, option in ipairs(list) do
+			if i > REMEASURED and option.value ~= m_huge and (swap or (best and best.gain or 0) >= option.value) then
+				break
+			end
+			local made = remake(item, function(copy)
+				copy[outputTable][index] = { modId = option.id, range = rolls[option.id] }
+			end)
+			local madeScore = score(made)
+			local gain = madeScore - itemScore
+			if not swap then
+				gains[outputTable][option.id] = gain
+			end
+			if gain > 1e-6 and (not best or gain > best.gain) then
+				best = { gain = gain, score = madeScore, item = made }
+			end
+		end
+		return best
+	end
+	for _ = 1, ROUNDS do
+		repeat
+			local best, tried = nil, { }
+			eachAffix(item, function(outputTable, index, modId)
+				if not modId and not tried[outputTable] then
+					tried[outputTable] = true
+					local candidate = tryPlace(outputTable, index)
+					if candidate and (not best or candidate.score > best.score) then
+						best = candidate
+					end
+				end
+			end)
+			if best then
+				item, itemScore = best.item, best.score
+			end
+		until not best
+		eachAffix(item, function(outputTable, index, modId)
+			local best = modId and tryPlace(outputTable, index, true)
+			if best then
+				item, itemScore = best.item, best.score
+			end
+		end)
+		local from = base
+		for i = 1, m_min(OTHER_BASES + 1, #bases) do
+			local other = bases[i] ~= from and onBase(item, bases[i].item)
+			local otherScore = other and score(other)
+			if otherScore and otherScore > itemScore + 1e-6 then
+				base, item, itemScore = bases[i], other, otherScore
+			end
+		end
+		if base == from then
+			break
+		end
+	end
+	return { item = item, value = itemScore, base = base.name, gains = gains, rolls = rolls }
+end
+
+-- One slot's search: the best of what the bases that do most bare lead to, what each of its modifiers gives, and the
+-- next best ones. measure(item) is the calculator's output with the item in the slot.
+local function searchSlot(proxy, bases, quality, goals, measure)
+	local function score(item)
+		return goals.score(measure(item))
+	end
+	for order, base in ipairs(bases) do
+		base.value, base.id = score(base.item), s_format("%s %03d", base.name, order)
+	end
+	t_sort(bases, byValue)
+	local found
+	for i = 1, m_min(FILLED_BASES, #bases) do
+		local filled = fillFrom(bases[i], bases, proxy, quality, score)
+		if not found or filled.value > found.value + 1e-6 then
+			found = filled
+		end
+	end
+	local item = found.item
+
+	-- What each modifier gives: what the item loses without it
+	local output = measure(item)
+	local lost = goals.lost(output) or { }
+	local parts = { }
+	eachAffix(item, function(outputTable, index, modId)
+		if modId then
+			local without = measure(remake(item, function(copy)
+				copy[outputTable][index] = { modId = "None" }
+			end))
+			local keeps
+			for name, amount in pairs(goals.lost(without) or { }) do
+				local more = round(amount - (lost[name] or 0), 1)
+				if more > 0 then
+					keeps = keeps or { }
+					keeps[name] = more
+				end
+			end
+			t_insert(parts, { table = outputTable, index = index, id = modId, value = found.value - goals.score(without),
+				gives = goals.stats(output, without), keeps = keeps })
+		end
+	end)
+	t_sort(parts, byValue)
+
+	-- The next best of the lists as the item was filled: one of a group, none of a group on the item
+	local groups = { }
+	for _, part in ipairs(parts) do
+		groups[item.affixes[part.id].group or part.id] = true
+	end
+	local others = { }
+	for outputTable, measured in pairs(found.gains) do
+		for modId, gain in pairs(measured) do
+			local mod = item.affixes[modId]
+			if gain > 1e-3 and mod and item:GetModSpawnWeight(mod) > 0 then
+				t_insert(others, { type = outputTable == "prefixes" and "prefix" or "suffix", id = modId, value = gain })
+			end
+		end
+	end
+	t_sort(others, byValue)
+	local alternatives = { }
+	for _, other in ipairs(others) do
+		local mod = item.affixes[other.id]
+		if #alternatives < 3 and not groups[mod.group or other.id] then
+			groups[mod.group or other.id] = true
+			t_insert(alternatives, { type = other.type, id = other.id, text = t_concat(linesAt(mod, found.rolls[other.id]), " / "),
+				gain = round(100 * other.value, 1) })
+		end
+	end
+
+	-- The same modifiers at their best tier and roll
+	local top = remake(item, function(copy)
+		eachAffix(copy, function(outputTable, index, modId)
+			if modId then
+				for _, entry in ipairs(affixControl(proxy, copy, outputTable, index).list) do
+					if type(entry) == "table" and isValueInArray(entry.modList, modId) then
+						local bestId, roll = atQuality(copy, entry, 1)
+						copy[outputTable][index] = { modId = bestId, range = roll }
+					end
+				end
+			end
+		end)
+	end)
+	return { base = found.base, item = item, output = output, parts = parts, alternatives = alternatives, top = measure(top) }
+end
+
+-- What an output does beside the build as it is: the gain in the goals, each goal's change, and what is lost.
+local function beside(goals, current, output)
+	return { gain = round(100 * (goals.score(output) - goals.score(current)), 1), stats = goals.stats(output),
+		lost = goals.lost(output) }
+end
+
+-- A wished item's modifiers, the most valuable first, each with its text and tier as its dropdown shows them.
+local function wishedModifiers(proxy, found)
+	local shown = { }
+	for _, entry in ipairs(affixSlots(proxy, found.item)) do
+		shown[entry.type .. entry.index] = entry
+	end
+	local list = { }
+	for _, part in ipairs(found.parts) do
+		local kind = part.table == "prefixes" and "prefix" or "suffix"
+		local entry = shown[kind .. part.index]
+		t_insert(list, { type = kind, id = part.id, text = t_concat(entry.lines, " / "), tier = entry.tier,
+			tiers = entry.tiers, gives = part.gives, keeps = part.keeps })
+	end
+	return T.Array(list)
+end
+
+-- The answer about one slot, or about a list of them, a little of the search every frame.
+local function searchInFrames(build, weights, quality, maxLevel, slots, skipped, single)
+	return T.Defer(function(resolve)
+		runningSort, runningName = resolve, "A search for wished items"
+		local itemsTab, revision = build.itemsTab, build.outputRevision
+		local frameStart
+		local search = coroutine.create(function()
+			local calcFunc = build.calcsTab:GetMiscCalculator()
+			-- Gives way once this frame's time is used up
+			local function calculate(override)
+				local output = calcFunc(override, true)
+				if GetTime() - frameStart >= FRAME_MS then
+					coroutine.yield()
+				end
+				return output
+			end
+			local current = calculate({ })
+			local goals = T.Goals(weights, current)
+			local proxy = standIn(itemsTab, nil)
+			local found, began = { }, GetTime()
+			for _, wanted in ipairs(slots) do
+				local slot = wanted.slot
+				local worn = itemsTab.items[slot.selItemId]
+				local entries = wanted.entries
+					or basesOfType(build, wanted.kind == "Weapon" and worn.base.type or wanted.kind, maxLevel)
+				local bases = wishedBases(itemsTab, slot, entries)
+				local why = not bases[1] and s_format("no base of its type is usable at level %d", maxLevel)
+					or GetTime() - began >= LAST_SLOT_MS and "not reached in time; ask for it with 'slot'"
+				if not why then
+					local searched = searchSlot(proxy, bases, quality, goals, function(item)
+						return calculate({ repSlotName = slot.slotName, repItem = item })
+					end)
+					t_insert(found, { slot = slot.slotName, worn = worn and worn.name, searched = searched })
+				elseif single then
+					T.Fail("slot: %s: %s.", slot.slotName, why)
+				else
+					t_insert(skipped, { slot = slot.slotName, why = why })
+				end
+			end
+			local note = "gain adds up each goal's change in percent times its weight, less the price of what 'lost' names (3 "
+				.. "a point of resistance, 1 a percent of movement speed, 2 a point of an attribute requirement, Spirit, Mana "
+				.. "or Life and 50 more for one the build meets today); "
+			if single then
+				local slot, searched = found[1], found[1].searched
+				local result = beside(goals, current, searched.output)
+				result.slot, result.worn, result.base = slot.slot, slot.worn, searched.base
+				result.goals, result.quality = goals.describe(), quality
+				result.item = searched.item:BuildRaw()
+				result.modifiers = wishedModifiers(proxy, searched)
+				result.alternatives = T.Array(searched.alternatives)
+				result.bestRolls = beside(goals, current, searched.top)
+				result.note = note .. "the item is a wish: try it with simulate, look for it with trade_search."
+				return result
+			end
+			local list = { }
+			for order, slot in ipairs(found) do
+				local searched = slot.searched
+				local entry = beside(goals, current, searched.output)
+				entry.slot, entry.worn, entry.base = slot.slot, slot.worn, searched.base
+				local texts = { }
+				for _, modifier in ipairs(wishedModifiers(proxy, searched)) do
+					t_insert(texts, modifier.text)
+				end
+				entry.modifiers = T.Array(texts)
+				local best = beside(goals, current, searched.top)
+				entry.bestRolls = { gain = best.gain, stats = best.stats }
+				entry.order = order
+				t_insert(list, entry)
+			end
+			t_sort(list, function(a, b)
+				if a.gain ~= b.gain then
+					return a.gain > b.gain
+				end
+				return a.order < b.order
+			end)
+			for _, entry in ipairs(list) do
+				entry.order = nil
+			end
+			return { goals = goals.describe(), quality = quality, slots = T.Array(list), skipped = T.Array(skipped),
+				note = note .. "each item is a wish: ask with 'slot' for its text, try it with simulate, look for it with "
+					.. "trade_search." }
+		end)
+		return function()
+			checkUnchanged(build, itemsTab, revision, "search")
+			frameStart = GetTime()
+			local resumed, result = coroutine.resume(search)
+			if not resumed then
+				error(result, 0)
+			end
+			if coroutine.status(search) == "dead" then
+				T.Settle(resolve, function()
+					return result
+				end)
+			end
+		end
+	end, SORT_TIMEOUT_SECONDS)
+end
+
+T.Tool {
+	name = "items_wishlist",
+	title = "What to look for in a slot",
+	description = "What to look for in an item slot, and which slot to upgrade first: builds the rare item that would do "
+		.. "most for the build, choosing its modifiers by calculating the build with each as the Items tab's crafting offers "
+		.. "them, at a 'quality' (tier and roll). Goals are the weights given, else the build's saved Trader weights, else Full "
+		.. "DPS 1 and Effective Hit Pool 0.5 (Combined DPS with no Full DPS skill). What the build has and needs is kept "
+		.. "unless giving it up gains clearly more: attribute requirements, unreserved Spirit, Mana and Life, resistances up "
+		.. "to their maximum and movement speed; what an item does not keep is named in 'lost'. With 'slot': the item, what "
+		.. "each modifier gives, the next best ones, and the same ones at their best rolls; without it, every gear slot and "
+		.. "jewel socket, the biggest gain first. The worn item's anoint and runes are kept; flasks and charms are left out; "
+		.. "uniques are found with items_db_search. "
+		.. "Takes 1 to 2 seconds a slot (20 to 30 for all), one search or sort at a time, and stops if the build changes.",
+	readOnly = true,
+	idempotent = true,
+	maxBytes = WISH_MAX_BYTES,
+	input = {
+		slot = { type = "string", maxLength = 100, description = "The slot, as items_get names it ('Ring 1', 'Jewel 7960'); left out, every gear slot and jewel socket." },
+		weights = T.WEIGHTS_INPUT,
+		quality = { type = "number", minimum = 0, maximum = 1, description = "The tier and roll to wish for, 0 the lowest, 1 the best (default Path of Building's default affix quality)." },
+		base = { type = "string", maxLength = 100, description = "With slot: the base to wish for ('Solar Amulet') rather than the best of its type." },
+		maxLevel = { type = "integer", minimum = 1, maximum = 100, description = "Leave out bases above this level (default the character's)." },
+	},
+	run = function(args)
+		local build = T.Build()
+		build:ProcessBuildFlag()
+		checkNoSortRunning()
+		local itemsTab = build.itemsTab
+		-- What every frame does before drawing the tab: tree sockets follow the allocated passives
+		itemsTab:UpdateSockets()
+		local weights = T.StatWeights(itemsTab.tradeQuery, args.weights)
+		local quality = args.quality or main.defaultItemAffixQuality or 0.5
+		local maxLevel = args.maxLevel or build.characterLevel
+		if args.base and not args.slot then
+			T.Fail("base: give the slot it is for ('slot').")
+		end
+		local slots, skipped = { }, { }
+		if args.slot then
+			local slot = findSlot(itemsTab, args.slot, "slot")
+			if not slot:IsShown() then
+				T.Fail("slot: the window hides %s; give a slot it shows.", slot.slotName)
+			end
+			local kind = slotType(build, slot)
+			if not kind then
+				T.Fail("slot: items_wishlist looks for gear and jewels, not %s.", slot.slotName)
+			end
+			local why = whyNot(build, slot, kind, args.base)
+			if why then
+				T.Fail("slot: %s is %s.", slot.slotName, why)
+			end
+			local entries
+			if args.base then
+				local typeIndex, baseIndex = findBase(build, args.base)
+				local entry = build.data.itemBaseLists[build.data.itemBaseTypeList[typeIndex]][baseIndex]
+				if entry.base.subType == "Radius" then
+					T.Fail("base: Time-Lost jewels are not looked for.")
+				end
+				if not itemsTab:IsItemValidForSlot(wishedRare(entry), slot.slotName) then
+					T.Fail("base: '%s' does not go in %s.", entry.name, slot.slotName)
+				end
+				entries = { entry }
+			end
+			slots[1] = { slot = slot, kind = kind, entries = entries }
+		else
+			for _, slot in ipairs(itemsTab.orderedSlots) do
+				local kind = slot:IsShown() and slotType(build, slot)
+				if kind then
+					local why = whyNot(build, slot, kind)
+					if why then
+						t_insert(skipped, { slot = slot.slotName, why = why })
+					else
+						t_insert(slots, { slot = slot, kind = kind })
+					end
+				end
+			end
+		end
+		return searchInFrames(build, weights, quality, maxLevel, slots, skipped, args.slot ~= nil)
 	end,
 }

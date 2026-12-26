@@ -104,9 +104,11 @@ end
 describe("MCP trade tools", function()
 	before_each(function()
 		registry = McpTools.New()
-		assert.is_true(registry:Load("Trade", function(T)
-			LoadModule("Modules/McpTools/Trade", T)
-		end))
+		for _, name in ipairs({ "Goals", "Trade" }) do
+			assert.is_true(registry:Load(name, function(T)
+				LoadModule("Modules/McpTools/" .. name, T)
+			end))
+		end
 		downloads = { }
 		search = { ids = LISTING_IDS, total = 150 }
 		site = {

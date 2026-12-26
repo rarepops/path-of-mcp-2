@@ -167,6 +167,7 @@ requests, so you can see what a client did.
 | `items_set` | Add, equip, unequip, edit (runes, sockets, quality, variants, catalyst, or a whole new text) and delete items, turn flasks and charms on or off, choose the character's runes; switch, create, copy, rename and delete item sets; show Weapon Set I or II; every change is checked before any is made |
 | `items_db_search` | Path of Building's uniques or rare templates with the Items tab's list filters, sorted by name or by a stat as the list's Sort by works it out (spread over frames so the window keeps responding); one item's text or variant dropdowns |
 | `items_craft` | The Items tab's crafting, returning the item's text with nothing in the build changed: *Craft item...*'s base types and bases, a new item of a base; a crafted item's prefix and suffix dropdowns by tier and roll; *Add modifier...* (Prefix, Suffix, Essence, Desecrated, Rune-Influenced, Emotion, a custom line); *Anoint...*; from item text or a slot's item, each option list in pages and sorted by a stat as the dialogs' Sort by does (spread over frames so the window keeps responding) |
+| `items_wishlist` | What to look for in a slot, and which slot to upgrade first: the rare item whose modifiers gain the most on the goals (the Trader's stat weights), with what the build has and needs priced in; what each modifier gives, the next best ones and the best rolls, for one slot or every gear slot and jewel socket; nothing in the build changes |
 | `tree_get` | The active passive tree as the Tree tab shows it: class, ascendancy and version, the top bar's point counter (passives, Weapon Set 1 and 2, and 3 when the build has it, ascendancy) with Path of Building's point warnings, keystones, notables, ascendancy passives, quest rewards, the passives in each weapon set, the attribute nodes by the attribute chosen, the choice made on passives with choices, the allocated jewel sockets with their jewel, the passives items grant (anoints and other "Allocates" lines, with the item and slot), and the tree list; every allocated passive in pages on request |
 | `tree_search` | The Tree tab's search, without touching its search box: each passive's stats, whether it is allocated and in which weapon set, the points needed to reach it, the attributes an attribute node offers, the choices a passive with choices offers and the one made |
 | `tree_set` | Allocate and remove passives as clicks do, in the main tree or a weapon set, with the attribute of attribute nodes and the choice of passives with choices; change an allocated attribute node's attribute or a passive's choice; switch, create, copy, rename, delete and convert trees; every change is checked before any is made |
@@ -383,6 +384,32 @@ nothing in the build or the Items tab changes. Try the item with `simulate` and 
   `item` argument takes.
 - Corrupting is not offered: Path of Building's own *Corrupt...* is still PoE1's.
 
+`items_wishlist` answers what to look for in a slot, and which slot to upgrade first, with the same crafting. It changes
+nothing and sends nothing: the item it gives is a wish, to try with `simulate` and to look for with `trade_search`.
+
+- The goals are the Trader's stat weights: those given in `weights`, else the build's saved ones, else Full DPS 1 and
+  Effective Hit Pool 0.5 (Combined DPS for a build that counts no skill in Full DPS). `gain` adds up each goal's change
+  from the build as it is, in percent, times its weight, and, unlike the Trader's sum, does not stop at twice the value.
+- What the build has and needs has a price, taken off `gain`, so that it goes only for clearly more: 3 a point of a
+  resistance (each up to its maximum), 1 a percent of movement speed, and 2 a point of an attribute requirement or of
+  Spirit, Mana or Life reserved beyond what there is, plus 50 for one the build meets today: the game then turns a gem,
+  item or buff off, which Path of Building's numbers do not show. `lost` names what goes.
+- The bases are, of each kind of the slot's type (sub type, implicits, runeforged), the two of the highest level up to
+  `maxLevel` (default the character's); a weapon or off-hand keeps the worn type; `base` picks one instead. The three that
+  do the most bare are filled with prefixes and suffixes one at a time, each the one that gains the most at `quality`
+  (0 the lowest tier and roll, 1 the best; default Path of Building's affix quality). Then each place is tried once
+  against the rest of its list, and what was chosen is tried on the 12 best other bases; from a better one it goes on in
+  the same way. This finds a very good item, not always the best: filling every base, which is much slower, found more in
+  5 of 38 slots of two builds, 10 at most in `gain`. Only the modifiers of a crafted item's prefix and suffix dropdowns:
+  no essences, desecration or corruption.
+- The worn item's anoint and runes are copied on. Left out: Time-Lost jewels, flasks, charms, the slots the window hides,
+  and the weapon set the calculation does not use; an empty weapon slot needs a `base`. Without `slot`, the slots that
+  cannot be searched are listed in `skipped`.
+- It works a little every frame, one search or sort at a time; if the build changes meanwhile, it stops and says to run
+  it again. A search of every slot starts no other one after 90 seconds and lists the rest in `skipped`. Measured headless
+  on two real builds: one slot 0.7 to 2.2 s and 2.1 to 3.5 KB, every slot 19 and 24 s, 5.5 and 6.8 KB (the limit is
+  32 KB); in the window it takes somewhat longer, as every frame is drawn too.
+
 The Tree tools work on the active passive tree, through the Tree tab's own paths (a click on a passive, the weapon set
 chosen with Alt+scroll, the attribute and choice dialogs and the attribute hotkeys, the tree selector and the Manage trees dialog, the convert
 buttons), so every change shows in the window and marks the build unsaved. Passive changes can be undone with Ctrl+Z in the
@@ -569,7 +596,7 @@ untranslated.
 |---|---|---|
 | `price_check` | `item` (required): the item text as the game copies it | Prices an item to sell with `trade_price`: what each verdict means (bulk items are priced by the tool itself), a retry without the least important filter when nothing comparable is found, and the answer as a range (quick sale, fair, ceiling in exalted and divine orbs), its basis (listings, the search's filters, confidence, link), why, and how to list it. Read only: nothing is bought, listed or sent |
 | `analyze_build` | `focus` (optional), for example `bossing` | Reads the open build (stats and warnings, Configuration, tree, items, skills, notes), reports strengths and weaknesses, and recommends only changes measured with `simulate` |
-| `best_upgrade` | `slot`, `budget` (both optional) | Finds item upgrades (uniques and rare templates, crafted items, and the trade site only with a budget or when the user agrees), measures each with `simulate` and ranks them; equips only when asked |
+| `best_upgrade` | `slot`, `budget` (both optional) | Finds item upgrades (what to look for with `items_wishlist`, uniques and rare templates, crafted items, and the trade site only with a budget or when the user agrees), measures each with `simulate` and ranks them; equips only when asked |
 | `party_setup` | `support` (required): a build code or link exported with Export Support | Imports the support player's build into the Party tab with `party_set` and shows what it changes |
 
 Prompts change nothing by themselves: each is one user message; the client then calls the tools, under the same rules as
@@ -633,6 +660,9 @@ Call `ctx:Changed()` after changing the build: the framework marks it unsaved, r
 stats that changed. Measure the tool's results on real builds before setting `maxBytes`, and page long lists with `T.Page`.
 A tool that needs another tab's checks gets them through `T` from that tab's file (`simulate` uses `T.SimulateItems`,
 `T.SimulatePassives`, `T.SimulateSkills` and `T.SimulateConfig`), and its file loads after those files.
+What the tools that advise on upgrades aim for is in `Goals.lua`, which loads first: `T.StatWeights(tradeQuery, given)`
+gives the stat weights to go by, as `trade_query` takes them, and `T.Goals(weights, base)` scores calculator outputs
+beside `base`, at the prices `items_wishlist` uses.
 
 **Tests.** `spec/System/TestMcp*_spec.lua` drive the protocol, the server (with a stand-in socket library) and the tools
 headless: `docker-compose up`, or `busted --lua=luajit -p TestMcp`. Headless, `Deflate`/`Inflate` and file searches are

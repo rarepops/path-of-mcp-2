@@ -8,6 +8,8 @@ local T = ...
 local dkjson = require "dkjson"
 local tradeHelpers = LoadModule("Classes/TradeHelpers")
 local McpPricing = LoadModule("Modules/McpPricing")
+-- The weights the Trader's search goes by, with their argument, are shared with the advising tools (Goals)
+assert(T.StatWeights, "the Trade tools need the goals")
 
 local t_insert = table.insert
 local t_concat = table.concat
@@ -37,12 +39,6 @@ local UNIQUE_ROWS = {
 	{ name = "Pale Sovereign's Demand", alreadyCorrupted = true },
 }
 
--- The Trader's default stat weights (TradeQuery's initStatSortSelectionList).
-local DEFAULT_WEIGHTS = {
-	{ stat = "FullDPS", weightMult = 1 },
-	{ stat = "TotalEHP", weightMult = 0.5 },
-}
-
 -- Pseudo stats the Query Options dialog leaves out of its stat lists.
 local IGNORED_PSEUDO = { "^pseudo.lake", "^pseudo.pseudo_lake", "^pseudo.pseudo_logbook", "^pseudo.pseudo_temple", "^pseudo.pseudo_map", "^pseudo.pseudo_ritual" }
 
@@ -53,56 +49,6 @@ end
 -- A trade stat's text as a client may write it: also with the "+" the game shows before a number.
 local function plainStat(text)
 	return (plain(text):gsub("%+#", "#"))
-end
-
--- The stats the Trader can weight by (its "Adjust search weights" list).
-local function weightableStats()
-	local stats = { }
-	for _, stat in ipairs(data.powerStatList) do
-		if not stat.ignoreForItems and stat.label ~= "Name" then
-			t_insert(stats, stat)
-		end
-	end
-	return stats
-end
-
--- The stat weights for a search: those given, else the build's saved ones, else the Trader's defaults.
-local function statWeights(tradeQuery, given)
-	local stats = weightableStats()
-	local function lookup(ref)
-		for _, stat in ipairs(stats) do
-			if stat.stat == ref or plain(stat.label) == plain(ref) then
-				return stat
-			end
-		end
-	end
-	-- An entry as the Trader's statSortSelectionList holds it
-	local list = { }
-	local function add(stat, weightMult)
-		t_insert(list, { label = stat.label, stat = stat.stat, transform = stat.transform, weightMult = weightMult })
-	end
-	if given then
-		for _, entry in ipairs(given) do
-			local stat = lookup(entry.stat)
-			if not stat then
-				local keys = { }
-				for _, candidate in ipairs(stats) do
-					t_insert(keys, s_format("%s (%s)", candidate.stat, candidate.label))
-				end
-				T.Fail("'%s' is not a stat the Trader weights by. Give one of: %s.", tostring(entry.stat), t_concat(keys, ", "))
-			end
-			add(stat, entry.weight)
-		end
-	elseif tradeQuery.statSortSelectionList and tradeQuery.statSortSelectionList[1] then
-		for _, entry in ipairs(tradeQuery.statSortSelectionList) do
-			add(entry, entry.weightMult)
-		end
-	else
-		for _, entry in ipairs(DEFAULT_WEIGHTS) do
-			add(lookup(entry.stat), entry.weightMult)
-		end
-	end
-	return list
 end
 
 -- The rows of the Trader for the open build, as TradeQuery:PriceItem lists them: the slots shown, the jewel
@@ -420,13 +366,7 @@ local queryInput = {
 	slot = { type = "string", maxLength = 100, description = "The Trader's row: a slot ('Helmet', 'Ring 1', 'Weapon 1 Swap', 'Flask 1'), the jewel socket of an item by its full name ('Ring 1 Jewel Socket 1', which the Trader labels 'Jewel #1'), a passive tree jewel socket by the Items tab's label ('Socket #1'), or one of its unique rows: 'Megalomaniac', 'Heart of the Well', 'Against the Darkness', 'Pale Sovereign\'s Demand'." },
 	league = { type = "string", maxLength = 100, description = "Trade league (default: the league chosen in the Trader, else the first seasonal league on the trade site)." },
 	listingType = { type = "string", enum = LISTING_TYPES, description = "Listings to search, as the Trader's dropdown (default: its choice, else instant_buyout)." },
-	weights = {
-		type = "array", minItems = 1, maxItems = 30, description = "Stats to weight by, as the Trader's 'Adjust search weights', for example [{stat:'FullDPS', weight:1}, {stat:'Life', weight:0.5}] (default: the build's saved weights, else Full DPS 1 and Effective Hit Pool 0.5).",
-		items = { type = "object", required = { "stat", "weight" }, additionalProperties = false, properties = {
-			stat = { type = "string", maxLength = 100, description = "The stat's key or label (data.powerStatList, as the dialog lists them)." },
-			weight = { type = "number", minimum = 0.01, maximum = 1, description = "Its weight, 0.01 to 1 (the dialog's slider)." },
-		} },
-	},
+	weights = T.WEIGHTS_INPUT,
 	includeCorrupted = { type = "boolean", description = "Weight corruption mods (default: the Trader's last choice, else true; never for Megalomaniac and Pale Sovereign's Demand, which are already corrupted)." },
 	includeMirrored = { type = "boolean", description = "Allow mirrored items (default: the Trader's last choice, else true)." },
 	runeBehaviour = { type = "string", enum = AUGMENT_BEHAVIOURS, description = "Weapons, helmet, body armour, gloves, boots: the dialog's Rune Behaviour; Keep also weights runes (default: the Trader's last choice, else Copy Current)." },
@@ -466,7 +406,7 @@ local function weightedSearch(build, args, done)
 	if row.unique then
 		slot = uniqueSocket(build, args.jewelSocket)
 	end
-	local weights = statWeights(tradeQuery, args.weights)
+	local weights = T.StatWeights(tradeQuery, args.weights)
 	local gen = generator(itemsTab)
 	local options, choices = queryOptions(build, row, slot, args, weights, gen)
 	local listingIndex = LISTING_TYPE_INDEX[args.listingType] or tradeQuery.tradeTypeIndex or 1
@@ -1022,7 +962,7 @@ local function plannedSearch(build, args)
 		search.kind = args.link and "link" or "query"
 		search.row = findRow(traderRows(itemsTab), args.slot)
 		search.slot = search.row.unique and uniqueSocket(build, args.jewelSocket) or search.row.slot
-		search.weights = statWeights(tradeQuery, args.weights)
+		search.weights = T.StatWeights(tradeQuery, args.weights)
 		if args.link then
 			search.link, search.league, search.queryId = normalisedLink(args.link)
 		end

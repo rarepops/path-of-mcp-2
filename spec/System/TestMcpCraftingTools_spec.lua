@@ -104,31 +104,38 @@ local function tabState()
 	}
 end
 
+local function closeBuild()
+	if build then
+		build.abortSave = true
+	end
+	while main.popups[1] do
+		main:ClosePopup()
+	end
+end
+
+-- Open the real build with these tool files loaded; gives back the table they share.
+local function openWith(names)
+	closeBuild()
+	loadBuildFromXML(GRIM_PILLARS, "Grim Pillars")
+	frame()
+	build.modFlag = false
+	registry = McpTools.New({ })
+	local shared
+	for _, name in ipairs(names) do
+		assert.is_true(registry:Load(name, function(T)
+			shared = T
+			LoadModule("Modules/McpTools/" .. name, T)
+		end))
+	end
+	return shared
+end
+
 describe("MCP items_craft", function()
 	before_each(function()
-		if build then
-			build.abortSave = true
-		end
-		while main.popups[1] do
-			main:ClosePopup()
-		end
-		loadBuildFromXML(GRIM_PILLARS, "Grim Pillars")
-		frame()
-		build.modFlag = false
-		registry = McpTools.New({ })
-		for _, name in ipairs({ "Items", "Tree", "Crafting" }) do
-			assert.is_true(registry:Load(name, function(T)
-				LoadModule("Modules/McpTools/" .. name, T)
-			end))
-		end
+		openWith({ "Goals", "Items", "Tree", "Crafting" })
 	end)
 
-	after_each(function()
-		build.abortSave = true
-		while main.popups[1] do
-			main:ClosePopup()
-		end
-	end)
+	after_each(closeBuild)
 
 	it("lists base types and the bases of a type or a search, as 'Craft item...' does", function()
 		local types = craft({ action = "bases" })
@@ -710,5 +717,343 @@ describe("MCP tree_get granted passives", function()
 			names[entry.name] = entry.slot
 		end
 		assert.are.same({ ["Barbaric Strength"] = "Amulet", ["Cooked"] = "Ring 1" }, names)
+	end)
+end)
+
+describe("MCP items_wishlist", function()
+	local T
+
+	before_each(function()
+		T = openWith({ "Goals", "Items", "Tree", "Config", "Skills", "Calcs", "Crafting" })
+	end)
+
+	after_each(closeBuild)
+
+	local function wish(args)
+		return ok("items_wishlist", args)
+	end
+
+	local function refused(args, words)
+		local message = fails("items_wishlist", args)
+		assert.is_truthy(message:find(words, 1, true), message)
+	end
+
+	-- What simulate makes of an item equipped in a slot, by output field: before (the build as it is) and after
+	local function simulated(slot, text)
+		return ok("simulate", { equip = { slot = slot, text = text, copyAugments = false },
+			fields = { "CombinedDPS", "TotalEHP", "ColdResist", "EffectiveMovementSpeedMod" } }).values
+	end
+
+	-- From a field's value (the build's own when not given) to its value after, in percent of the build's own
+	local function percent(values, from)
+		return 100 * (values.after - (from or values.before)) / math.abs(values.before)
+	end
+
+	-- Where an item has a modifier: 'prefix' or 'suffix', and which one
+	local function placeOf(text, id)
+		local item = new("Item"):Item(text)
+		for _, side in ipairs({ "prefix", "suffix" }) do
+			for index, affix in ipairs(item[side .. "es"]) do
+				if affix.modId == id then
+					return side, index
+				end
+			end
+		end
+		error("the item has no " .. id)
+	end
+
+	-- items_craft's prefix or suffix dropdown of a modifier of an item
+	local function craftAt(text, id, args)
+		local side, index = placeOf(text, id)
+		args.action, args.item, args.affix_type, args.affix_index = "affix", text, side, index
+		return craft(args)
+	end
+
+	-- The item with one of its modifiers at its best tier and roll, as items_craft sets it
+	local function atItsBest(text, id)
+		local mods = new("Item"):Item(text).affixes
+		for _, option in ipairs(craftAt(text, id, { limit = 100 }).options) do
+			local best = mods[option.bestId]
+			if best.group == mods[id].group and #best == #mods[id] and best.statOrder[1] == mods[id].statOrder[1] then
+				return craftAt(text, id, { modifier = option.bestId, roll = 1 }).item
+			end
+		end
+		error("the list has no tiers of " .. id)
+	end
+
+	-- What the gain takes off for what is lost: 3 a point of resistance, 1 a percent of movement speed, 2 a point of
+	-- the others, and 50 more for each of those the build meets today (all but Spirit, which it reserves too much of)
+	local function price(lost)
+		local total = 0
+		for name, amount in pairs(lost or { }) do
+			if name:find("Resistance") then
+				total = total + 3 * amount
+			elseif name == "Movement Speed" then
+				total = total + amount
+			else
+				total = total + 2 * amount + (name == "Spirit" and 0 or 50)
+			end
+		end
+		return total
+	end
+
+	-- The first modifier of a wished item with this in its text, or keeping this need
+	local function modifierWith(result, line, need)
+		for _, modifier in ipairs(result.modifiers) do
+			if line and modifier.text:find(line, 1, true) or need and modifier.keeps and modifier.keeps[need] then
+				return modifier
+			end
+		end
+	end
+
+	it("wishes for a ring and says what it and each modifier give, as simulate works them out", function()
+		local result = wish({ slot = "Ring 1" })
+		assert.are.equals("Ring 1", result.slot)
+		assert.are.equals("Entropy Knot, Ruby Ring", result.worn)
+		assert.are.equals(0.5, result.quality)
+		assert.is_truthy(result.item:find("\n" .. result.base .. "\n", 1, true))
+		assert.is_true(#result.modifiers >= 4)
+		local values = simulated("Ring 1", result.item)
+		local most = result.modifiers[1]
+		local without = simulated("Ring 1", craftAt(result.item, most.id, { remove = true }).item)
+		local best = result.item
+		for _, modifier in ipairs(result.modifiers) do
+			best = atItsBest(best, modifier.id)
+		end
+		local bestValues = simulated("Ring 1", best)
+		for _, goal in ipairs({ "CombinedDPS", "TotalEHP" }) do
+			assert.near(percent(values[goal]), result.stats[goal], 0.11)
+			assert.near(percent(values[goal], without[goal].after), most.gives[goal], 0.11)
+			assert.near(percent(bestValues[goal]), result.bestRolls.stats[goal], 0.11)
+		end
+		assert.near(result.stats.CombinedDPS + 0.5 * result.stats.TotalEHP - price(result.lost), result.gain, 0.3)
+		assert.is_true(result.bestRolls.gain > result.gain)
+		assert.is_truthy(result.note:find("simulate", 1, true) and result.note:find("trade_search", 1, true))
+		-- Each modifier's text and tier are those items_craft shows at that roll
+		assert.are.equals(placeOf(result.item, most.id), most.type)
+		for _, affix in ipairs(craftAt(result.item, most.id, { modifier = most.id, roll = result.quality }).affixes) do
+			if affix.id == most.id then
+				assert.are.equals(table.concat(affix.lines, " / "), most.text)
+				assert.are.same({ affix.tier, affix.tiers }, { most.tier, most.tiers })
+			end
+		end
+		-- The next best are not on it, one of a group, the best first
+		local mods = new("Item"):Item(result.item).affixes
+		local groups = { }
+		for _, modifier in ipairs(result.modifiers) do
+			groups[mods[modifier.id].group] = true
+		end
+		assert.are.equals(3, #result.alternatives)
+		local last = math.huge
+		for _, other in ipairs(result.alternatives) do
+			assert.is_falsy(groups[mods[other.id].group])
+			groups[mods[other.id].group] = true
+			assert.is_true(other.gain > 0 and other.gain <= last)
+			assert.is_string(other.text)
+			last = other.gain
+		end
+	end)
+
+	it("leaves no modifier in the editor's list that would do better than the least valuable one wished for", function()
+		local result = wish({ slot = "Helmet", quality = 1 })
+		local least = result.modifiers[#result.modifiers]
+		local calcFunc = build.calcsTab:GetMiscCalculator()
+		local goals = T.Goals(T.StatWeights({ }), calcFunc({ }, true))
+		local function score(text)
+			return goals.score(calcFunc({ repSlotName = "Helmet", repItem = new("Item"):Item(text) }, true))
+		end
+		local reached = score(result.item)
+		local listing = craftAt(result.item, least.id, { limit = 100 })
+		assert.is_true(listing.page.total > 1 and listing.page.total <= 100)
+		for _, option in ipairs(listing.options) do
+			local tiers = option.tiers or 1
+			local other = craftAt(result.item, least.id,
+				{ modifier = option.label, tier = tiers - round((tiers - 1) * result.quality), roll = result.quality })
+			assert.is_true(score(other.item) <= reached + 1e-6, option.label)
+		end
+	end)
+
+	it("finds the best base too, also one that does less than others until it has its modifiers", function()
+		for _, case in ipairs({ { "Weapon 1", 1, "Chiming Staff" }, { "Ring 2", 0.5, "Sapphire Ring" }, { "Body Armour", 1, "Vile Robe" } }) do
+			local slot, quality, base = unpack(case)
+			local found, asked = wish({ slot = slot, quality = quality }), wish({ slot = slot, quality = quality, base = base })
+			assert.are.equals(base, asked.base)
+			assert.is_true(found.gain >= asked.gain, string.format("%s: %s %s, %s %s", slot, found.base, found.gain, base, asked.gain))
+		end
+	end)
+
+	it("keeps the boots' movement speed and a ring's capped resistance, and names what it cannot keep", function()
+		local boots = wish({ slot = "Boots", quality = 1 })
+		assert.is_nil(boots.lost and boots.lost["Movement Speed"])
+		local moved = simulated("Boots", boots.item).EffectiveMovementSpeedMod
+		assert.is_true(moved.after >= moved.before - 1e-6)
+		assert.is_true(modifierWith(boots, "increased Movement Speed").keeps["Movement Speed"] > 0)
+		-- What the boots lose is priced in the gain, and named
+		assert.is_truthy(boots.lost.Spirit)
+		assert.near(boots.stats.CombinedDPS + 0.5 * boots.stats.TotalEHP - price(boots.lost), boots.gain, 0.3)
+		-- Ring 2 holds the cold resistance at its maximum, and so does the ring wished for, and one of its modifiers
+		-- says it keeps it
+		local ring = wish({ slot = "Ring 2", quality = 1 })
+		local cold = simulated("Ring 2", ring.item).ColdResist
+		assert.are.equals(cold.before, cold.after)
+		assert.is_nil(ring.lost)
+		local keeper = modifierWith(ring, nil, "Cold Resistance")
+		local without = simulated("Ring 2", craftAt(ring.item, keeper.id, { remove = true }).item).ColdResist
+		assert.are.equals(cold.before - without.after, keeper.keeps["Cold Resistance"])
+		-- The lowest tiers cannot, and 'lost' says by how much, as simulate does
+		local poor = wish({ slot = "Ring 2", quality = 0 })
+		local lowered = simulated("Ring 2", poor.item).ColdResist
+		assert.is_true(lowered.after < lowered.before)
+		assert.are.equals(lowered.before - lowered.after, poor.lost["Cold Resistance"])
+	end)
+
+	it("goes by the weights given, else the build's saved ones, and refuses a stat the Trader does not weigh by", function()
+		local life = wish({ slot = "Ring 1", weights = { { stat = "Life", weight = 1 } } })
+		assert.are.equals(1, #life.goals)
+		assert.are.equals("Life", life.goals[1].stat)
+		assert.is_true(life.stats.Life > 0)
+		assert.is_true(modifierWith(life, "to maximum Life").gives.Life > 0)
+		refused({ slot = "Ring 1", weights = { { stat = "Nope", weight = 1 } } },
+			"'Nope' is not a stat the Trader weights by. Give one of: ")
+		build.itemsTab.tradeQuery.statSortSelectionList = { { label = "Life", stat = "Life", weightMult = 1 } }
+		local saved = wish({ slot = "Ring 1" })
+		assert.are.same(life.goals, saved.goals)
+		assert.are.equals(life.item, saved.item)
+	end)
+
+	it("counts a gain past +100%, which the Trader would not tell apart", function()
+		newBuild()
+		build.characterLevelAutoMode = false
+		build.characterLevel = 90
+		build.itemsTab:CreateDisplayItemFromRaw("New Item\nCrude Bow")
+		build.itemsTab:AddDisplayItem()
+		build.skillsTab:PasteSocketGroup("Lightning Arrow 1/0  1")
+		frame()
+		local result = wish({ slot = "Weapon 1" })
+		assert.is_truthy(result.worn:find("Crude Bow", 1, true))
+		assert.is_true(result.stats.CombinedDPS > 100)
+		assert.is_true(result.gain > 100)
+	end)
+
+	it("wishes for the lowest or the best tiers, on the bases asked for, and refuses what cannot be", function()
+		local low = wish({ slot = "Ring 1", quality = 0, maxLevel = 1 })
+		local req = new("Item"):Item(low.item).base.req
+		assert.is_true((req and req.level or 0) <= 1, low.base)
+		for _, modifier in ipairs(low.modifiers) do
+			assert.are.equals(modifier.tiers, modifier.tier)
+		end
+		local high = wish({ slot = "Ring 1", quality = 1, base = "iron ring" })
+		assert.are.equals("Iron Ring", high.base)
+		for _, modifier in ipairs(high.modifiers) do
+			assert.are.equals(modifier.tiers and 1, modifier.tier)
+		end
+		assert.are.equals(high.gain, high.bestRolls.gain)
+		refused({ slot = "Helmet", base = "Iron Ring" }, "base: 'Iron Ring' does not go in Helmet.")
+		refused({ base = "Iron Ring" }, "base: give the slot it is for")
+		refused({ slot = "Weapon 2" }, "Weapon 2 is empty")
+		refused({ slot = "Charm 1" }, "looks for gear and jewels, not Charm 1")
+	end)
+
+	it("looks for nothing in the weapon set the calculation does not use", function()
+		newBuild()
+		-- The main skill in Weapon Set I only, the window showing Weapon Set II
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
+		local group = build.skillsTab.socketGroupList[1]
+		group.set1, group.set2 = true, false
+		build.mainSocketGroup = 1
+		build.itemsTab.activeItemSet.weaponSet = 2
+		frame()
+		assert.are.equals(1, build.calcsTab.mainEnv.weaponSet)
+		refused({ slot = "Weapon 1 Swap", base = "Ashen Staff" }, "Weapon 1 Swap is in the weapon set the calculation does not use")
+	end)
+
+	it("says which slot to upgrade first: every gear slot and jewel socket, the biggest gain first", function()
+		local result = wish({ })
+		local bySlot, last = { }, math.huge
+		for _, entry in ipairs(result.slots) do
+			assert.is_true(entry.gain <= last, entry.slot)
+			last = entry.gain
+			bySlot[entry.slot] = entry
+		end
+		local slots = { "Weapon 1", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt",
+			"Jewel 7960", "Jewel 21984", "Jewel 26196", "Jewel 32763", "Jewel 61419", "Jewel 61834" }
+		assert.are.equals(#slots, #result.slots)
+		for _, slot in ipairs(slots) do
+			assert.is_truthy(bySlot[slot], slot)
+		end
+		assert.are.equals(1, #result.skipped)
+		assert.are.equals("Weapon 2", result.skipped[1].slot)
+		assert.is_truthy(result.skipped[1].why:find("empty", 1, true))
+		assert.is_truthy(result.note:find("trade_search", 1, true))
+		-- A slot is searched as when it is asked for alone
+		local ring = wish({ slot = "Ring 1" })
+		local texts = { }
+		for _, modifier in ipairs(ring.modifiers) do
+			table.insert(texts, modifier.text)
+		end
+		assert.are.same({ slot = "Ring 1", worn = ring.worn, base = ring.base, modifiers = texts, gain = ring.gain,
+			stats = ring.stats, lost = ring.lost, bestRolls = { gain = ring.bestRolls.gain, stats = ring.bestRolls.stats } },
+			bySlot["Ring 1"])
+	end)
+
+	it("gives the slots it got to when the time runs out, and names the others", function()
+		slowClock()
+		-- Only the search's own time runs, not the time limit of the call
+		registry.deps.clock = function()
+			return 0
+		end
+		local result = wish({ })
+		assert.is_true(#result.slots >= 1 and #result.slots < 15)
+		local late = 0
+		for _, entry in ipairs(result.skipped) do
+			late = late + (entry.why == "not reached in time; ask for it with 'slot'" and 1 or 0)
+		end
+		assert.are.equals(15, #result.slots + late)
+	end)
+
+	it("wishes for an empty slot, and for one with a unique, keeping its runes", function()
+		build.itemsTab.slots["Ring 1"]:SetSelItemId(0)
+		frame()
+		local empty = wish({ slot = "Ring 1" })
+		assert.is_nil(empty.worn)
+		assert.is_true(empty.gain > 0)
+		local gloves = wish({ slot = "Gloves" })
+		assert.are.equals("Nightscale, Pauascale Gloves", gloves.worn)
+		assert.is_truthy(gloves.item:find("Rarity: RARE", 1, true))
+		assert.is_truthy(gloves.item:find("Rune: Courtesan Mannan's Rune of Cruelty", 1, true))
+		assert.is_truthy(gloves.item:find("Rune: Thane Grannell's Rune of Mastery", 1, true))
+	end)
+
+	it("changes nothing, also while the user has a dialog open, and keeps the anoint of the item worn", function()
+		local tab = build.itemsTab
+		tab:SetDisplayItem(new("Item"):Item(tab.items[tab.slots["Belt"].selItemId]:BuildRaw()))
+		main:OpenMessagePopup("Mine", "The user's own dialog")
+		local dialog, revision = main.popups[1], build.outputRevision
+		local saved, undos, redos, state = build:SaveDB("code"), #tab.undo, #tab.redo, tabState()
+		local result = wish({ slot = "Amulet" })
+		assert.is_truthy(result.item:find("Allocates Barbaric Strength", 1, true))
+		assert.are.equals(dialog, main.popups[1])
+		assert.are.equals(revision, build.outputRevision)
+		assert.are.equals(saved, build:SaveDB("code"))
+		assert.are.same({ undos, redos }, { #tab.undo, #tab.redo })
+		assert.are.same(state, tabState())
+	end)
+
+	it("searches a little every frame, one at a time, and stops when the build changes", function()
+		slowClock()
+		local second, sort
+		local result, message, frames = call("items_wishlist", { slot = "Ring 1" }, function(count)
+			if count == 2 then
+				second = fails("items_wishlist", { slot = "Ring 2" })
+				sort = fails("items_craft", { action = "affix", item = craft({ action = "create", base = "Ruby Ring" }).item, sort_by = "Life" })
+			elseif count == 40 then
+				build.buildFlag = true
+			end
+		end)
+		assert.is_nil(result)
+		assert.are.equals("The build changed while the search ran; run it again.", message)
+		assert.are.equals(41, frames)
+		assert.are.equals("A search for wished items is still running; wait for its answer, then try again.", second)
+		assert.are.equals(second, sort)
 	end)
 end)
