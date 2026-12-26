@@ -548,4 +548,11 @@ function Server:ClientConfig()
 	}, "\n")
 end
 
+--- The terminal line that adds the connector (Modules/McpConnector.js) to Claude Code, which then runs it itself, so it
+--- stays connected while Path of Building is closed. It needs Node.js.
+function Server:ClaudeCodeCommand()
+	local folder = GetScriptPath():gsub("\\", "/"):gsub("/+$", "")
+	return s_format('claude mcp add --scope user path-of-building-poe2 -- node "%s/Modules/McpConnector.js"', folder)
+end
+
 return M

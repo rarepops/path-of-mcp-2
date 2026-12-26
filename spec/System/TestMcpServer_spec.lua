@@ -734,4 +734,34 @@ describe("MCP server", function()
 			assert.are.equals(second, server:EnsureToken())
 		end)
 	end)
+
+	describe("Claude Code", function()
+		local scriptPath = _G.GetScriptPath
+
+		after_each(function()
+			_G.GetScriptPath = scriptPath
+		end)
+
+		-- The line the button copies when the program is in this folder.
+		local function command(folder)
+			_G.GetScriptPath = function()
+				return folder
+			end
+			return McpServer.New({ }):ClaudeCodeCommand()
+		end
+
+		it("gives the line that adds the connector to Claude Code", function()
+			local line = 'claude mcp add --scope user path-of-building-poe2 -- node "C:/Users/Some One/AppData/Roaming/Path of MCP 2/Modules/McpConnector.js"'
+			assert.are.equals(line, command("C:\\Users\\Some One\\AppData\\Roaming\\Path of MCP 2"))
+			assert.are.equals(line, command("C:\\Users\\Some One\\AppData\\Roaming\\Path of MCP 2\\"))
+		end)
+
+		it("names a connector that is in this checkout", function()
+			-- Specs run in src, so ../src is this checkout's program folder.
+			local file = command("../src"):match('node "(.*)"$')
+			local handle = io.open(file)
+			assert.is_not_nil(handle, file)
+			handle:close()
+		end)
+	end)
 end)

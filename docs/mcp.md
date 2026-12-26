@@ -50,8 +50,8 @@ does not update itself: run `git pull` in the copy.
 1. Open **Options** (bottom left) and, under *Application options*, click **Configure...** next to *Local MCP server*.
 2. Tick **Enable MCP server**, keep the port (49291) or choose another (1024 to 65535), and click **Save**. The status
    line shows `Listening on http://127.0.0.1:49291/mcp`.
-3. Connect your MCP client: the Claude desktop app with the extension below, or another client with **Copy client
-   configuration**.
+3. Connect your MCP client: the Claude desktop app with the extension below, Claude Code with **Copy for Claude Code**,
+   or another client with **Copy client configuration**.
 
 ### Claude desktop app
 
@@ -66,7 +66,28 @@ The extension finds the server's port and token in the installed version's setti
 for every message: a new token, another port, or Path of Building started after Claude needs nothing more. For a portable
 copy, choose its `Settings.xml` in the extension's settings (**Configure**), and `src\Settings.xml` for a copy of the
 repository. Path of Building must be open with the server on when you use it; otherwise Claude is told how to turn it on.
-The web version (claude.ai) cannot reach a server on your computer, so use the desktop app.
+The extension stays connected while Path of Building is closed. The web version (claude.ai) cannot reach a server on your
+computer, so use the desktop app.
+
+### Claude Code
+
+Claude Code can run the connector that comes with Path of MCP 2, so there is no token to copy. It needs
+[Node.js](https://nodejs.org) 18 or later.
+
+1. In the **Local MCP server** dialog, click **Copy for Claude Code**.
+2. Paste the line in a terminal and run it. If you added this server to Claude Code before, remove that one first:
+   `claude mcp remove path-of-building-poe2`.
+3. Start a new Claude Code session.
+
+The connector reads the port and token from Path of Building's settings file for every message, so a new token or port
+needs nothing more. While Path of Building is closed, Claude Code stays connected and Claude asks you to start it.
+
+Without Node.js, add the server over HTTP instead. Claude Code then needs `/mcp` to reconnect when Path of Building was
+closed:
+
+```
+claude mcp add --transport http path-of-building-poe2 http://127.0.0.1:49291/mcp --header "Authorization: Bearer <token>"
+```
 
 ### Other clients
 
@@ -82,12 +103,6 @@ The web version (claude.ai) cannot reach a server on your computer, so use the d
     }
   }
 }
-```
-
-With Claude Code, the same can be added from a terminal:
-
-```
-claude mcp add --transport http path-of-building-poe2 http://127.0.0.1:49291/mcp --header "Authorization: Bearer <token>"
 ```
 
 Any client that speaks the *Streamable HTTP* transport and sends custom headers can connect. Path of Building must be
@@ -111,8 +126,8 @@ requests, so you can see what a client did.
   before a tool changes the build (at most one every 5 minutes), before a tool replaces unsaved changes with another build,
   and every 5 minutes while there are unsaved changes, your own included. The newest 20 of each build stay. To go back, ask
   your client: the copy opens under the build's own name as unsaved changes, so the file changes only when you save, and
-  what the file has is copied first. A copy opened from the build list is a build of its own; once you save over a copy, it
-  is yours and is never deleted.
+  what the file has is copied first. A copy opened from the build list is a build of its own. Save over a copy or rename it,
+  and it is yours: the server never deletes it.
 - Build links are downloaded by Path of Building itself. A build is uploaded only by `build_upload`, which is refused
   unless you agreed.
 - `trade_search` and `trade_price` search the Path of Exile 2 trade site with the Path of Exile login Path of Building
@@ -558,6 +573,7 @@ any other call.
 - **The status shows an error about the port:** another program uses it. Choose another port and update the client.
 - **The client gets 401:** the token in the client does not match; copy the configuration again.
 - **The client cannot connect:** Path of Building is not running, or the server is off. Start it, then reconnect the client.
+  The connector (the desktop app's extension, and Claude Code with **Copy for Claude Code**) does that by itself.
 - **Requests are slow while the window is idle:** nothing to do. While nobody uses the window the server waits up to 90 ms
   for a request between frames, so Path of Building uses little CPU in the background (measured: about 0.8% of one core
   minimised, about 3% visible on another screen); a request is still answered at once.
@@ -576,7 +592,8 @@ any other call.
 | `src/Modules/McpTools.lua` | The tool framework: registration, calls, dialogs, deferred results, size limits, paging; the prompts. |
 | `src/Modules/McpTools/*.lua` | The tools, one file per area of the window. |
 | `src/Modules/McpSafetyCopies.lua` | The safety copies: when one is made, where, which are deleted, and which build one belongs to. |
-| `mcpb/` | The Claude desktop app extension: `manifest.json` and `server/index.js`, a stdio-to-HTTP bridge without dependencies that reads the port and token from the settings file. Tests: `node --test mcpb/test/*.test.js`. |
+| `src/Modules/McpConnector.js` | The connector: a stdio server without dependencies that Claude Code runs, and the desktop app's extension. It posts to Path of Building, with the port and token from the settings file, and answers for it while it is closed. |
+| `mcpb/` | The Claude desktop app extension's `manifest.json`, and the connector's tests: `node --test mcpb/test/*.test.js`. |
 | `src/Modules/McpPricing.lua` | `trade_price`'s pricing: reads the item, picks what drives its price, builds the searches, reads the Currency Exchange rates and sums up the listings. No requests. |
 
 **Protocol.** One endpoint, `POST /mcp`, answered with `application/json` (no event stream; `GET` and `DELETE` get 405). It
@@ -625,9 +642,9 @@ with no more failures there, only warns, since official releases sometimes ship 
 `.github/mcp_release.py` adds the release to `changelog.txt` (the news from its page, so the update popup shows them),
 rewrites `manifest.xml` (new hashes, the version, download
 URLs pointing at this fork), builds and checks the portable zip, builds the installer from it (`mcp_release.py installer`,
-with NSIS and `.github/mcp_installer.nsi`), packs the Claude desktop extension from `mcpb/` (`mcp_release.py extension`,
-after its bridge's tests pass), tags `v<version>`, publishes the release, and moves the
-fork's `master` and `beta` branches to that commit. Installs
+with NSIS and `.github/mcp_installer.nsi`), packs the Claude desktop extension from `mcpb/manifest.json` and the
+connector (`mcp_release.py extension`, after the connector's tests pass), tags `v<version>`, publishes the release, and
+moves the fork's `master` and `beta` branches to that commit. Installs
 read `manifest.xml` and download changed files from `master`: every Save in **Options** sets the install's branch to
 `master`, or `beta` with *Opt-in to weekly beta test builds* ticked, so both must hold our release. Only the workflow
 moves them: never use *Sync fork* on them, or installs update to the official version and lose the server.

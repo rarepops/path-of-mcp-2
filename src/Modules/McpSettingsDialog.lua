@@ -3,7 +3,7 @@
 -- Module: MCP Settings Dialog
 -- The "Local MCP server" dialog opened from Options: turn the server on or
 -- off, choose its port, see its status and recent requests, and copy its
--- token or a client configuration.
+-- token, a client configuration or the line that adds it to Claude Code.
 --
 local s_format = string.format
 
@@ -52,6 +52,12 @@ return function(server)
 	end)
 	controls.copyConfig.tooltipText = "Copies a JSON configuration with this server's address and token,\n"
 		.. "in the 'mcpServers' format most MCP clients read."
+
+	controls.copyClaudeCode = new("ButtonControl"):ButtonControl({ "LEFT", controls.copyConfig, "RIGHT" }, { 8, 0, 164, 20 }, "Copy for Claude Code", function()
+		Copy(server:ClaudeCodeCommand())
+	end)
+	controls.copyClaudeCode.tooltipText = "Copies the line that adds this server to Claude Code, to paste in a terminal.\n"
+		.. "It needs Node.js. Claude Code then stays connected while Path of Building is closed."
 
 	controls.logLabel = new("LabelControl"):LabelControl({ "TOPLEFT", nil, "TOPLEFT" }, { 20, 158, 0, 16 }, function()
 		return s_format("^7Recent requests (%d since start):", server.requestCount or 0)
