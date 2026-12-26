@@ -346,13 +346,35 @@ describe("MCP trade tools", function()
 				trader:RequestQuery(slot, { slotTbl = { slotName = "Weapon 2" }, controls = { } }, { { stat = "Life", label = "Life", weightMult = 1 } }, function() end)
 				assert.are.equals(offered, main.popups[1].controls.minWard ~= nil, base .. ", the dialog")
 				main:ClosePopup()
-				-- v0.28.0's modifier data has none but runes for shields, so their search ends without a result
-				local result, message = call("trade_query", { slot = "Weapon 2", league = "Standard", minWard = 10 })
-				local refused = message ~= nil and message:find("'minWard' only", 1, true) ~= nil
-				assert.are.equals(offered, not refused, base .. ", the tool: " .. tostring(message))
-				if base == "Twig Focus" then
+				if offered then
+					local result = ok("trade_query", { slot = "Weapon 2", league = "Standard", minWard = 10 })
 					assert.are.same({ min = 10 }, result.query.query.filters.equipment_filters.filters.ward)
+				else
+					assert.is_truthy(fails("trade_query", { slot = "Weapon 2", league = "Standard", minWard = 10 }):find("'minWard' only", 1, true))
 				end
+			end
+		end)
+
+		it("searches each kind of shield and quarterstaves in its own category, by the modifiers it rolls", function()
+			loadGrimPillars()
+			for _, case in ipairs({
+				{ "Weapon 2", "Hardwood Targe", "armour.targe" }, { "Weapon 2", "Splintered Tower Shield", "armour.towershield" },
+				{ "Weapon 2", "Blazon Crest Shield", "armour.crestshield" }, { "Weapon 2", "Leather Buckler", "armour.buckler" },
+				{ "Weapon 1", "Wrapped Quarterstaff", "weapon.warstaff" },
+			}) do
+				local slotName, base, category = unpack(case)
+				local item = new("Item"):Item("Rarity: RARE\nGrim Search\n" .. base .. "\nItem Level: 50")
+				build.itemsTab:AddItem(item, true)
+				build.itemsTab.slots[slotName].selItemId = item.id
+				local result, message = call("trade_query", { slot = slotName, league = "Standard", weights = { { stat = "Life", weight = 1 }, { stat = "Str", weight = 1 }, { stat = "Dex", weight = 1 }, { stat = "Int", weight = 1 } } })
+				assert.is_truthy(result, base .. ": " .. tostring(message))
+				assert.are.equals(category, result.query.query.filters.type_filters.filters.category.option)
+				local kinds = { }
+				for _, stat in ipairs(result.weightedStats) do
+					local kind = stat.id:match("^(%a+)%.")
+					kinds[kind] = (kinds[kind] or 0) + 1
+				end
+				assert.is_true((kinds.explicit or 0) >= 2, base .. " has " .. (kinds.explicit or 0) .. " explicit modifiers")
 			end
 		end)
 
