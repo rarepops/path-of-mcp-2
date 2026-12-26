@@ -1,7 +1,8 @@
 -- Path of Building
 --
 -- Module: MCP Tools - Skills
--- The Skills tab: skill groups and their gems, skill sets, the main skill, and the gem selector's ranking.
+-- The Skills tab: skill groups and their gems, skill sets, the main skill, and the gem selector's ranking; and simulate's
+-- group and gem changes and skill to measure by.
 --
 local T = ...
 
@@ -1677,3 +1678,277 @@ T.Tool {
 		return MINION_ACTIONS[args.action](build, args, ctx)
 	end,
 }
+
+-- simulate's part of the Skills tab: group and gem changes, and another skill to measure by. Both are tried on a stand-in
+-- for the build, with a Skills tab of its own, on which the program makes its complete calculation with the changes made
+-- as skills_set makes them; the build and the window stay as they are.
+
+-- A copy of a schema without its descriptions.
+local function undescribed(schema)
+	local copy = { }
+	for key, value in pairs(schema) do
+		if key ~= "description" then
+			copy[key] = type(value) == "table" and undescribed(value) or value
+		end
+	end
+	return copy
+end
+
+-- The fields are skills_set's, which describes them: repeating that here would add 2 KB to the tool list.
+local MEASURE_BY = MAIN_SKILL_INPUT.properties
+T.SIMULATE_SKILLS_INPUT = {
+	groups = {
+		type = "array", maxItems = 30,
+		items = { type = "object", properties = undescribed(groupChangeProperties), required = { "action" }, additionalProperties = false },
+		description = "Changes to groups and gems to try, as skills_set's 'groups' takes them (skills_set describes the fields).",
+	},
+	mainSkill = {
+		type = "object",
+		properties = undescribed({ group = MEASURE_BY.group, activeSkill = MEASURE_BY.activeSkill, statSet = MEASURE_BY.statSet, part = MEASURE_BY.part }),
+		additionalProperties = false,
+		description = "The skill to measure by, before and after the changes, without switching to it. 'group' is its position once "
+			.. "the group changes are made (a group just added is the last) or the label it has now; without it, the main skill's group.",
+	},
+}
+
+-- The build as a calculation may change it: a Skills tab of its own and its own copy of the few things a calculation
+-- writes. Everything else is the build's.
+local function standInBuild(build)
+	local standIn = setmetatable({ modFlag = false, buildFlag = false }, { __index = build })
+	-- It calculates when asked, and has no loadouts to keep in step
+	standIn.ProcessBuildFlag = function() end
+	standIn.SyncLoadouts = function() end
+	-- Side bar lists of its own for RefreshSkillSelectControls, made as it asks for them, and no warnings line
+	standIn.controls = setmetatable({ warnings = false }, { __index = function(controls, name)
+		controls[name] = new("DropDownControl"):DropDownControl(nil, { 0, 0, 0, 0 }, { })
+		return controls[name]
+	end })
+	-- A full calculation replaces what the build exports
+	standIn.partyTab = setmetatable({ enableExportBuffs = false }, { __index = build.partyTab })
+	standIn.itemsTab = setmetatable({ }, { __index = build.itemsTab })
+	-- mainEnv is false until the first pass, since a calculation writes warnings into it
+	standIn.calcsTab = setmetatable({ build = standIn, input = copyTable(build.calcsTab.input, true), mainEnv = false }, { __index = build.calcsTab })
+	local tab = new("SkillsTab"):SkillsTab(standIn)
+	-- The tab's plain values: the default gem level and quality, the support types shown
+	for key, value in pairs(build.skillsTab) do
+		if type(value) ~= "table" and type(value) ~= "function" then
+			tab[key] = value
+		end
+	end
+	standIn.skillsTab = tab
+	tab:RestoreUndoState(build.skillsTab:CreateUndoState())
+	-- An undo state's gems share their tables of choices with the build's: a stat set chosen here changed the build
+	for _, group in ipairs(tab.socketGroupList) do
+		for _, gem in ipairs(group.gemList) do
+			for key, value in pairs(gem) do
+				if type(value) == "table" and (key:match("^statSet") or key:match("^skillMinionSkillStatSet")) then
+					gem[key] = copyTable(value)
+				end
+			end
+		end
+	end
+	return standIn
+end
+
+local function mainGem(group)
+	return group.displaySkillList[group.mainActiveSkill or 1].activeEffect.srcInstance
+end
+
+-- How the side bar's Active Skill, Stat Set and Skill Part lists write a choice on the group and its skill's gem.
+local SIDE_BAR_WRITES = {
+	activeSkill = function(group, index)
+		group.mainActiveSkill = index
+	end,
+	statSet = function(group, index, entry)
+		local gem = mainGem(group)
+		gem.statSet = gem.statSet or { }
+		gem.statSet[entry.grantedEffectId] = index
+	end,
+	part = function(group, index)
+		mainGem(group).skillPart = index
+	end,
+}
+
+-- The entry of a list with the label picked on another stand-in: at its position there when that has the label (two
+-- skills can share a name), else the first that has it.
+local function samePick(control, picked)
+	if entryLabel(control.list[picked.index]) == picked.label then
+		return picked.index
+	end
+	for index, entry in ipairs(control.list) do
+		if entryLabel(entry) == picked.label then
+			return index
+		end
+	end
+end
+
+-- Make the Active Skill, Stat Set and Skill Part choices on a stand-in, top to bottom, each list refreshed before it is
+-- read, as setMainSkill does. choices is what simulate was asked for, refused as skills_set refuses it; with 'same', the
+-- picks made on the other stand-in, a choice the lists do not offer is left as the group has it. Returns the picks made
+-- and the fields not offered.
+local function pickChoices(standIn, choices, same)
+	local picked, missing = { }, { }
+	for _, shown in ipairs(MAIN_SKILL_CONTROLS) do
+		local field, write = shown.field, SIDE_BAR_WRITES[shown.field]
+		if write and choices[field] ~= nil then
+			standIn:RefreshSkillSelectControls(standIn.controls, standIn.mainSocketGroup, "")
+			local control, index = standIn.controls[shown.control], nil
+			if not same then
+				if control.shown ~= true then
+					T.Fail("mainSkill.%s: the side bar does not show it for this skill.", field)
+				end
+				index = findChoice(control, choices[field], field)
+				if control.enabled == false and index ~= control.selIndex then
+					T.Fail("mainSkill.%s: the side bar does not let it change.", field)
+				end
+			elseif control.shown == true and same[field] then
+				index = samePick(control, same[field])
+			end
+			if index then
+				picked[field] = { index = index, label = entryLabel(control.list[index]) }
+				write(standIn.skillsTab.socketGroupList[standIn.mainSocketGroup], index, control.list[index])
+			else
+				t_insert(missing, field)
+				-- The choices below are those of the skill asked for
+				if field == "activeSkill" then
+					break
+				end
+			end
+		end
+	end
+	return picked, missing
+end
+
+-- The program's complete calculation of a stand-in, with the weapon sets settled as when the build recalculates, and the
+-- side bar choices made after a first pass has filled their lists (pickChoices). Returns its calculator and base output,
+-- and what pickChoices returns.
+local function calculate(standIn, choices, same)
+	local calcs, tab = standIn.calcsTab.calcs, standIn.skillsTab
+	local function pass()
+		-- As before each recalculation of the build: the cache knows a skill by its name and place, not by its gems, stat set or part
+		wipeGlobalCache()
+		standIn.calcsTab.mainEnv = calcs.buildOutput(standIn, "MAIN")
+		return standIn.calcsTab.mainEnv
+	end
+	local env = pass()
+	local picked, missing = pickChoices(standIn, choices or { }, same)
+	if next(picked) then
+		env = pass()
+	end
+	if tab:ReconcileSocketGroupWeaponSets(env) then
+		tab:CacheSocketGroupWeaponSetValidity(pass())
+	end
+	local calcFunc, base = calcs.getMiscCalculator(standIn)
+	return calcFunc, base, picked, missing
+end
+
+-- Delete the displayed group as the group list does once the user confirms. It deletes an empty group without asking,
+-- and the gems are counted again, against Path of Building's group limit. (skills_set answers the confirmation dialog,
+-- and simulate also runs while the user has one open.)
+local function deleteGroup(tab, index)
+	local group = tab.displayGroup
+	wipeTable(group.gemList)
+	tab.controls.groupList:OnSelDelete(index, group)
+	tab:SetDisplayGroup()
+end
+
+-- Run fn with the program-wide tables a calculation writes put aside, and put them back after, also when it fails:
+-- GlobalCache knows a skill by its name and place, not by its build, and GlobalGemAssignments counts the build's gems.
+function T.Apart(fn)
+	local cached = GlobalCache.cachedData
+	local counts = copyTable(GlobalGemAssignments, true)
+	GlobalCache.cachedData = { }
+	for mode in pairs(cached) do
+		GlobalCache.cachedData[mode] = { }
+	end
+	local done, a, b, c = pcall(fn)
+	GlobalCache.cachedData = cached
+	wipeTable(GlobalGemAssignments)
+	for name, count in pairs(counts) do
+		GlobalGemAssignments[name] = count
+	end
+	if not done then
+		error(a, 0)
+	end
+	return a, b, c
+end
+
+-- simulate's group and gem changes (request.groups, as skills_set takes them) and skill to measure by (request.mainSkill),
+-- tried on a stand-in; call it inside T.Apart. Returns build (the stand-in), calcFunc (its calculator), base (what
+-- "before" is, or nil for the build's own), simulated (what the result says was done) and notes.
+function T.SimulateSkills(build, request)
+	local standIn = standInBuild(build)
+	local tab = standIn.skillsTab
+	local before, groupsBefore = skillsState(build), copyTable(tab.socketGroupList, true)
+	local requests, wanted = request.groups or { }, request.mainSkill
+	-- Everything is checked before anything is worked out, as skills_set checks it
+	local steps, groupsAfter = planGroupChanges(tab, requests, tab.socketGroupList)
+	local mainGroup = wanted and wanted.group ~= nil and findPlanned(groupsAfter, wanted.group, "skill group", "label", "mainSkill") or nil
+	-- The groups the steps change
+	local touched = { }
+	for _, step in ipairs(steps) do
+		if step.request.action ~= "add" then
+			selectGroup(tab, step.index)
+			touched[tab.displayGroup] = true
+		end
+		if step.request.action == "delete" then
+			deleteGroup(tab, step.index)
+		else
+			step.action.apply(tab, step)
+		end
+		step.group = tab.displayGroup
+		if step.group then
+			touched[step.group] = true
+		end
+	end
+	if mainGroup then
+		standIn.mainSocketGroup = mainGroup
+	end
+	local calcFunc, output, picked = calculate(standIn, wanted)
+	local notes = weaponSetNotes(tab, steps)
+	-- "before" measured by another skill is the same group, without the changes
+	local base
+	if wanted then
+		local measured = tab.socketGroupList[standIn.mainSocketGroup]
+		local was = isValueInArray(groupsBefore, measured)
+		if not requests[1] then
+			base = output
+		elseif was then
+			local other = standInBuild(build)
+			other.mainSocketGroup = was
+			local _, otherOutput, _, missing = calculate(other, wanted, picked)
+			base = otherOutput
+			if missing[1] then
+				t_insert(notes, s_format("\"before\" is the group without the changes, which does not offer the %s asked for: it keeps the group's own.",
+					t_concat(missing, " or ")))
+			end
+		elseif measured then
+			t_insert(notes, "The group measured by is one the changes add, so \"before\" is the build as it is, measured by its own main skill.")
+		end
+	end
+
+	local difference = skillsDifference(standIn, before, groupsBefore)
+	local simulated = {
+		mainSkill = wanted and mainSkill(standIn) or difference.mainSkill,
+		warnings = difference.warnings,
+	}
+	if requests[1] then
+		simulated.changedGroups, simulated.deletedGroups = difference.changedGroups, difference.deletedGroups
+		if not wanted then
+			-- Whether a group changed is the main one or counted in Full DPS, before or after
+			local counted = false
+			for index, group in ipairs(groupsBefore) do
+				local was = before.groups[index]
+				counted = counted or (touched[group] and (was.main or (was.enabled and was.includeInFullDPS)))
+			end
+			for index, group in ipairs(tab.socketGroupList) do
+				counted = counted or (touched[group] and (index == standIn.mainSocketGroup or (group.enabled and group.includeInFullDPS)))
+			end
+			if not counted then
+				t_insert(notes, "None of the groups changed is the main skill or counted in Full DPS, so the numbers only show what "
+					.. "they do for the rest of the build. Give 'mainSkill' to measure by one of them.")
+			end
+		end
+	end
+	return { build = standIn, calcFunc = calcFunc, base = base, simulated = simulated, notes = notes }
+end

@@ -5,7 +5,7 @@
 -- (simulate), and the Calcs tab.
 --
 -- simulate checks its changes with the other tabs' own checks, which their tool files give it through T
--- (Items, Tree, Config); this file loads only after them, and only if they loaded.
+-- (Items, Tree, Config, Skills); this file loads only after them, and only if they loaded.
 --
 local T = ...
 
@@ -16,6 +16,7 @@ local s_format = string.format
 assert(T.SimulateItems and T.SIMULATE_ITEMS_INPUT, "simulate needs the Items tools, which did not load")
 assert(T.SimulatePassives and T.SIMULATE_TREE_INPUT, "simulate needs the Tree tools, which did not load")
 assert(T.SimulateConfig and T.SIMULATE_CONFIG_INPUT, "simulate needs the Configuration tools, which did not load")
+assert(T.SimulateSkills and T.SIMULATE_SKILLS_INPUT and T.Apart, "simulate needs the Skills tools, which did not load")
 
 -- A number fit for JSON (dkjson refuses NaN and infinities), as calculated.
 local function finite(value)
@@ -53,10 +54,62 @@ local SIMULATE_INPUT = {
 	fields = { type = "array", maxItems = 100, items = { type = "string", maxLength = 100 }, description = "Output fields "
 		.. "(Path of Building's names, as build_stats takes them: 'Life', 'FullDPS', 'TotalEHP') to give before and after, unrounded." },
 }
-for _, input in ipairs({ T.SIMULATE_ITEMS_INPUT, T.SIMULATE_TREE_INPUT, T.SIMULATE_CONFIG_INPUT }) do
+for _, input in ipairs({ T.SIMULATE_ITEMS_INPUT, T.SIMULATE_TREE_INPUT, T.SIMULATE_CONFIG_INPUT, T.SIMULATE_SKILLS_INPUT }) do
 	for key, schema in pairs(input) do
 		SIMULATE_INPUT[key] = schema
 	end
+end
+
+-- Work the changes out on the build. With skills (T.SimulateSkills), its stand-in calculates the numbers.
+local function simulate(build, args, skills)
+	-- The passives first: the items' jewel sockets are checked against the tree they leave
+	local passives = (args.remove or args.allocate) and T.SimulatePassives(build, args)
+	local items = T.SimulateItems(build, args, passives and passives.spec, skills and skills.build)
+	local simulated, notes = items.simulated, items.notes
+	if passives then
+		items.override.spec = passives.spec
+		simulated.passives = passives.simulated
+		addNotes(notes, passives.notes)
+	end
+	local config = T.SimulateConfig(build, args.config)
+	simulated.config = config.simulated
+	addNotes(notes, config.notes)
+	if skills then
+		for key, value in pairs(skills.simulated) do
+			simulated[key] = value
+		end
+		addNotes(notes, skills.notes)
+	end
+	if not next(simulated) then
+		T.Fail("Nothing to simulate.%s Give 'equip', 'unequip', 'characterRune', 'toggle', 'remove', 'allocate', 'config', 'groups' or 'mainSkill'.",
+			notes[1] and (" " .. t_concat(notes, " ")) or "")
+	end
+	local calcFunc, base = build.calcsTab:GetMiscCalculator()
+	if skills then
+		calcFunc, base = skills.calcFunc, skills.base or base
+	end
+	local function calculate()
+		return items.withToggles(function()
+			return calcFunc(items.override)
+		end)
+	end
+	local output = config.withOptions(calculate)
+	if passives then
+		simulated.passives.points = passives.points(output)
+	end
+	local result = {
+		simulated = simulated,
+		-- The main skill of the build given decides which stats are worded: the stand-in's when it calculates
+		statChanges = T.StatChanges(skills and skills.build or build, base, output),
+		unmetRequirements = T.UnmetRequirements(build, output),
+		notes = notes[1] and T.Array(notes) or nil,
+	}
+	if args.fields then
+		local values, missing = rawValues(base, output, args.fields)
+		result.values = values
+		result.missing = missing[1] and T.Array(missing) or nil
+	end
+	return result
 end
 
 T.Tool {
@@ -70,8 +123,11 @@ T.Tool {
 		.. "'allocate', as tree_set takes them: weapon sets, attributes, choices, the shortest path, the passives that depend on a removed "
 		.. "one, another ascendancy of the class), worked out on a copy of the tree as the tree selector's tooltip works out "
 		.. "another tree; and Configuration options ('config', as config_set's 'options' takes them), set in the active "
-		.. "configuration set for the calculation only, as the Configuration tab's tooltips work an option out. Everything is "
-		.. "checked as items_set, tree_set and config_set check it before anything is worked out, and one change that cannot be "
+		.. "configuration set for the calculation only, as the Configuration tab's tooltips work an option out. Skill groups and "
+		.. "gems ('groups', as skills_set takes them) are changed on a copy of the Skills tab and reported as skills_set reports "
+		.. "them. 'mainSkill' measures by another group, active skill, stat set or part, before and after, without switching to "
+		.. "it; alone with 'fields', it reads another skill's numbers. Everything is "
+		.. "checked as items_set, tree_set, config_set and skills_set check it before anything is worked out, and one change that cannot be "
 		.. "made, or a value the window would not take, refuses the call. The result: what was simulated (for passives, what was added, removed and "
 		.. "moved, the attributes and choices changed, the jewels left in sockets taken off, and the top bar's point counter afterwards), the side bar stats that change as Path of Building's "
 		.. "tooltips word them ('statChanges'), the side bar's warnings about attribute requirements afterwards, and the 'fields' "
@@ -82,44 +138,15 @@ T.Tool {
 	run = function(args)
 		local build = T.Build()
 		build:ProcessBuildFlag()
-		-- The passives first: the items' jewel sockets are checked against the tree they leave
-		local passives = (args.remove or args.allocate) and T.SimulatePassives(build, args)
-		local items = T.SimulateItems(build, args, passives and passives.spec)
-		local simulated, notes = items.simulated, items.notes
-		if passives then
-			items.override.spec = passives.spec
-			simulated.passives = passives.simulated
-			addNotes(notes, passives.notes)
+		-- An empty list or object asks for nothing
+		local groups = args.groups and args.groups[1] and args.groups
+		local measured = args.mainSkill and next(args.mainSkill) and args.mainSkill
+		if not (groups or measured) then
+			return simulate(build, args)
 		end
-		local config = T.SimulateConfig(build, args.config)
-		simulated.config = config.simulated
-		addNotes(notes, config.notes)
-		if not next(simulated) then
-			T.Fail("Nothing to simulate.%s Give 'equip', 'unequip', 'characterRune', 'toggle', 'remove', 'allocate' or 'config'.",
-				notes[1] and (" " .. t_concat(notes, " ")) or "")
-		end
-		local calcFunc, base = build.calcsTab:GetMiscCalculator()
-		local function calculate()
-			return items.withToggles(function()
-				return calcFunc(items.override)
-			end)
-		end
-		local output = config.withOptions(calculate)
-		if passives then
-			simulated.passives.points = passives.points(output)
-		end
-		local result = {
-			simulated = simulated,
-			statChanges = T.StatChanges(build, base, output),
-			unmetRequirements = T.UnmetRequirements(build, output),
-			notes = notes[1] and T.Array(notes) or nil,
-		}
-		if args.fields then
-			local values, missing = rawValues(base, output, args.fields)
-			result.values = values
-			result.missing = missing[1] and T.Array(missing) or nil
-		end
-		return result
+		return T.Apart(function()
+			return simulate(build, args, T.SimulateSkills(build, { groups = groups, mainSkill = measured }))
+		end)
 	end,
 }
 

@@ -1964,11 +1964,13 @@ local function reportToggles(build, plan, toggled, changedSlot, sim)
 end
 
 -- Path of Building calculates with the main skill's weapon set: note a change in another set's slots, or in their jewel sockets.
-local function noteOtherWeaponSet(build, changedSlot, notes)
+local function noteOtherWeaponSet(build, changedSlot, notes, measured)
 	local weaponSet = changedSlot and (changedSlot.weaponSet or (changedSlot.parentSlot and changedSlot.parentSlot.weaponSet))
-	local calcWeaponSet = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet
+	local mainEnv = (measured or build).calcsTab.mainEnv
+	local calcWeaponSet = mainEnv and mainEnv.weaponSet
 	if weaponSet and calcWeaponSet and weaponSet ~= calcWeaponSet then
-		t_insert(notes, s_format("Path of Building calculates with weapon set %d, the main skill's, so %s changes nothing there.", calcWeaponSet, changedSlot.slotName))
+		t_insert(notes, s_format("Path of Building calculates with weapon set %d, %s, so %s changes nothing there.", calcWeaponSet,
+			measured and "the measured skill's" or "the main skill's", changedSlot.slotName))
 	end
 end
 
@@ -1978,8 +1980,9 @@ end
 --- Path of Building's calculator), simulated (what the result says was simulated), notes, and
 --- withToggles(fn), which calls fn with the toggled slots' check boxes switched, as clicks would switch
 --- them, and switches them back. spec, when given, is the passive tree the jewel sockets are checked
---- against (a copy with other passives allocated), instead of the build's.
-function T.SimulateItems(build, request, spec)
+--- against (a copy with other passives allocated), instead of the build's. measured, when given, is the stand-in that
+--- simulate calculates on (T.SimulateSkills).
+function T.SimulateItems(build, request, spec, measured)
 	local tab = build.itemsTab
 	local plan = newPlan(tab, tab.activeItemSet, shownWeaponSet(tab))
 	plan.spec = spec
@@ -1996,7 +1999,7 @@ function T.SimulateItems(build, request, spec)
 	if toggled[1] then
 		reportToggles(build, plan, toggled, changedSlot, sim)
 	end
-	noteOtherWeaponSet(build, changedSlot, sim.notes)
+	noteOtherWeaponSet(build, changedSlot, sim.notes, measured)
 	function sim.withToggles(fn)
 		return withSwitched(toggled, fn)
 	end

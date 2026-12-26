@@ -178,7 +178,7 @@ requests, so you can see what a client did.
 | `party_get` | The Party tab: for each destination (party member stats, auras, curses, warcries, links, enemy conditions and modifiers) the lines in its box and what is in effect, each aura, curse, warcry and link with its effect; whether anything is in effect; boxes with text that is not in effect, and effects still on with their box empty; whether the open build has Export Support on and what it then exports; box text on request |
 | `party_set` | Import a party member's build (a code, a link or a saved build exported with Export Support) into a destination, replacing or appending; clear a destination; replace a box's text; Disable Party Effects and Rebuild All; turn the open build's Export Support on or off |
 | `import_character` | List the characters of the Path of Exile account Path of Building is signed in to, and import one into the open build through the Import/Export tab |
-| `simulate` | What a change would do, without making it: one item in a slot (or a slot emptied) or one character rune, flasks and charms turned on or off, passives removed and allocated, Configuration options; the side bar stats that change, as Path of Building's tooltips word them, the requirement warnings afterwards, and raw numbers before and after |
+| `simulate` | What a change would do, without making it: one item in a slot (or a slot emptied) or one character rune, flasks and charms turned on or off, passives removed and allocated, gems and skill groups, Configuration options; measured by the main skill or another one; the side bar stats that change, as Path of Building's tooltips word them, the requirement warnings afterwards, and raw numbers before and after |
 | `calcs_breakdown` | The Calcs tab's cells with the values it shows, for the skill, mode and actor it details or another chosen for the call; one cell's breakdown, as hovering it shows it (the formula's lines, the tables of modifiers with their source, items, damage types) |
 | `trade_query` | The weighted trade search the Items tab's Trader ("Find best") builds for a slot, a jewel socket or one of its unique rows, with the Query Options dialog's choices and the stat weights: the query, the weighted stats in readable form and the trade site link (spread over frames so the window keeps responding) |
 | `trade_search` | Runs that search, a trade search link or a ready query on the trade site and measures every listing on the build as the Trader does: prices as listed and in exalted and divine orbs, when listed, the score per weighted stat, the seller's whisper or a link, and the item text to equip |
@@ -494,10 +494,15 @@ tooltips show, and nothing in the build or the window changes.
 - Flasks and charms are switched as their check boxes are, for the calculation only. Passives are made on a copy of the tree,
   worked out as the tree selector's tooltip works out another tree; an item's jewel socket is checked against the tree they
   leave. Options are set as the Configuration tab's tooltips set them, then put back.
-- As the tooltips do, it keeps the character level as it is, even when the level is automatic (the result says so), and an
-  item in the weapon set Path of Building does not calculate with changes nothing (the result says so too).
-- Measured on real builds: at most 0.09 s and about 1 KB, so it answers at once. Gems are not simulated:
-  `skills_rank_supports` ranks them.
+- Gems and skill groups are taken and checked as `skills_set` takes them (`groups`) and reported as it reports them. They
+  are changed on a copy of the Skills tab, and the whole build is calculated with that copy, as after a change.
+- `mainSkill` measures by another group, active skill, stat set or part, before and after, without switching to it; alone
+  with `fields`, it reads another skill's numbers. With `groups`, "before" is that group without the changes, or, when the
+  changes add it, the build as it is.
+- As the tooltips do, it keeps the character level as it is, even when the level is automatic (the result says so). It
+  calculates with the measured skill's weapon set, so an item in the other set changes nothing (the result says so too).
+- Measured on real builds: at most 0.09 s and about 1 KB, with gems or `mainSkill` 0.1 s, at most 0.5 s, so it answers at
+  once. To find the best support, `skills_rank_supports` ranks them all.
 
 `calcs_breakdown` reads the Calcs tab as it draws it: the cells' values, and a cell's breakdown through the tab's own
 breakdown pane, run on a stand-in so the user's pinned breakdown stays as it is.
@@ -625,7 +630,7 @@ functions the window's controls call, so behaviour stays identical. Fail with `T
 Call `ctx:Changed()` after changing the build: the framework marks it unsaved, recalculates it and reports the side bar
 stats that changed. Measure the tool's results on real builds before setting `maxBytes`, and page long lists with `T.Page`.
 A tool that needs another tab's checks gets them through `T` from that tab's file (`simulate` uses `T.SimulateItems`,
-`T.SimulatePassives` and `T.SimulateConfig`), and its file loads after those files.
+`T.SimulatePassives`, `T.SimulateSkills` and `T.SimulateConfig`), and its file loads after those files.
 
 **Tests.** `spec/System/TestMcp*_spec.lua` drive the protocol, the server (with a stand-in socket library) and the tools
 headless: `docker-compose up`, or `busted --lua=luajit -p TestMcp`. Headless, `Deflate`/`Inflate` and file searches are

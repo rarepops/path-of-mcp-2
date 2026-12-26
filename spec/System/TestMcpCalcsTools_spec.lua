@@ -224,7 +224,7 @@ describe("MCP calcs tools", function()
 		newBuild()
 		build.AddStatComparesToTooltip = addStatComparesToTooltip
 		registry = McpTools.New({ })
-		for _, name in ipairs({ "Items", "Tree", "Config", "Calcs" }) do
+		for _, name in ipairs({ "Items", "Tree", "Config", "Skills", "Calcs" }) do
 			assert.is_true(registry:Load(name, function(T)
 				LoadModule("Modules/McpTools/" .. name, T)
 			end))
@@ -765,6 +765,387 @@ describe("MCP calcs tools", function()
 			end
 		end)
 	end)
+
+	describe("simulate with skill groups and gems", function()
+		-- A level 93 Blood Mage: groups 1 Comet (the main one, with 5 supports), 2 Spark, 3 Orb of Storms, 4 Frost Bomb, 5
+		-- Siphon Elements, 6 Life Remnants (a passive's), 7 Mana Remnants, 8 Archmage, 9 Freezing Shards (the staff's).
+		local file = assert(io.open("../spec/System/fixtures/McpTrade - Grim Pillars.xml", "r"))
+		local GRIM_PILLARS = file:read("*a")
+		file:close()
+		local FIELDS = { "FullDPS", "AverageDamage", "TotalDPS", "CombinedDPS", "Speed", "CritChance", "ManaCost",
+			"AreaOfEffectRadius", "Life", "Mana", "SpiritUnreserved", "ReqStr", "ReqDex", "ReqInt" }
+
+		before_each(function()
+			loadBuildFromXML(GRIM_PILLARS, "Grim Pillars")
+			build.AddStatComparesToTooltip = addStatComparesToTooltip
+			frame()
+			markSaved()
+		end)
+
+		-- Everything a trial could leave behind: the saved build, its flags and undo steps, what the Skills tab and the side
+		-- bar show, what the calculation writes and the program's own caches.
+		local function trace()
+			local tab = build.skillsTab
+			local texts, nodes, cache = { }, { }, { }
+			for index, slot in ipairs(tab.gemSlots) do
+				texts[index] = slot.nameSpec.buf .. "/" .. slot.level.buf .. "/" .. slot.quality.buf
+			end
+			for id, node in pairs(build.spec.allocNodes) do
+				nodes[id] = node.finalModList and #node.finalModList or -1
+			end
+			for mode, entries in pairs(GlobalCache.cachedData) do
+				cache[mode] = { }
+				for uuid, entry in pairs(entries) do
+					cache[mode][uuid] = tostring(entry)
+				end
+			end
+			return {
+				xml = build:SaveDB("x"), revision = build.outputRevision, main = build.mainSocketGroup,
+				calcsGroup = build.calcsTab.input.skill_number, buildFlag = build.buildFlag or false, modFlag = build.modFlag or false,
+				tabModFlag = tab.modFlag or false, undo = #tab.undo, redo = #tab.redo, shown = tostring(tab.displayGroup),
+				selected = tostring(tab.controls.groupList.selIndex), texts = texts, nodes = nodes, cache = cache,
+				counts = copyTable(GlobalGemAssignments), warnings = copyTable(build.calcsTab.mainEnv.itemWarnings),
+				mainEnv = tostring(build.calcsTab.mainEnv), weaponFlags = tostring(build.itemsTab.lastWeaponFlagState),
+				exports = tostring(build.partyTab.buffExports), popup = tostring(main.popups[1]), popups = #main.popups,
+				sideBar = { build.controls.mainSocketGroup.selIndex, build.controls.mainSkill.selIndex, #build.controls.mainSkill.list },
+				skillLabel = build.controls.mainSkillLabel.label, calcsLabel = build.calcsTab.socketGroupRow.label,
+				powerFlag = build.calcsTab.powerBuildFlag,
+			}
+		end
+
+		-- The numbers of the build's own calculator, which a simulation's stand for.
+		local function base()
+			local _, output = build.calcsTab:GetMiscCalculator()
+			return output
+		end
+
+		local function assertValues(result, side, output)
+			for _, field in ipairs(FIELDS) do
+				local number = output[field]
+				if type(number) ~= "number" or number ~= number or math.abs(number) == math.huge then
+					number = nil
+				end
+				assert.are.equals(number, result.values[field] and result.values[field][side], side .. " " .. field)
+			end
+		end
+
+		local function moved(result)
+			for _, value in pairs(result.values) do
+				if value.before ~= value.after then
+					return true
+				end
+			end
+			return false
+		end
+
+		-- Simulate a change and check that it left nothing behind, then make it for real and compare: the numbers with the
+		-- build's calculator, the groups, warnings, stat changes and main skill with what skills_set answers. measured: the
+		-- skill "before" is measured by when that is not the build's main skill, chosen for real first.
+		local function trial(args, measured)
+			frame()
+			local untouched = trace()
+			args.fields = FIELDS
+			local result = ok("simulate", args)
+			assert.are.same(untouched, trace())
+			while main.popups[1] do
+				main:ClosePopup()
+			end
+			if measured then
+				ok("skills_set", { mainSkill = measured })
+				frame()
+			end
+			assertValues(result, "before", base())
+			local done
+			if args.groups then
+				done = ok("skills_set", { groups = args.groups, mainSkill = not measured and args.mainSkill or nil })
+				assert.are.same(done.changedGroups, result.simulated.changedGroups)
+				assert.are.same(done.deletedGroups, result.simulated.deletedGroups)
+				assert.are.same(done.warnings, result.simulated.warnings)
+				assert.are.same(done.statChanges, result.statChanges)
+			end
+			if args.mainSkill then
+				assert.are.same(ok("skills_get").mainSkill, result.simulated.mainSkill)
+			end
+			assertValues(result, "after", base())
+			return result, done
+		end
+
+		for _, case in ipairs({
+			{ "a support added to a skill", { action = "add_gem", group = 1, name = "Magnified Area I" } },
+			{ "a support added with a quality", { action = "add_gem", group = 1, name = "Fire Attunement", quality = 13 } },
+			{ "another skill gem in a gem's place, with its level and quality", { action = "edit_gem", group = 1, gem = 1, name = "Fireball", level = 17, quality = 20 } },
+			{ "a support turned off", { action = "edit_gem", group = 1, gem = "Elemental Focus", enabled = false } },
+			{ "a support deleted", { action = "delete_gem", group = 1, gem = "Concentrated Area" } },
+		}) do
+			it("works out " .. case[1] .. " as skills_set then makes it, leaving the build as it was", function()
+				assert.is_true(moved(trial({ groups = { case[2] } })))
+			end)
+		end
+
+		it("gives a new gem the level the Skills tab's default gives it, the character's level's too", function()
+			build.characterLevel = 60
+			build.skillsTab.defaultGemLevel = "characterLevel"
+			local result = trial({ groups = { { action = "edit_gem", group = 1, gem = 1, name = "Fireball" },
+				{ action = "add_gem", group = 1, name = "Fire Attunement" } } })
+			assert.is_true(result.simulated.changedGroups[1].gems[1].level < 20)
+		end)
+
+		it("measures a group it adds by that group, its before being the build as its main skill has it", function()
+			local groups = { { action = "add", label = "Trial",
+				gems = { { name = "Fireball", level = 15, quality = 10 }, { name = "Magnified Area I" } } } }
+			local byLabel = ok("simulate", { groups = groups, mainSkill = { group = "Trial" }, fields = FIELDS })
+			local result = trial({ groups = groups, mainSkill = { group = 10 } })
+			assert.are.same(result.values, byLabel.values)
+			assert.are.equals("Trial", result.simulated.mainSkill.groupLabel)
+			assert.is_true(anyLine(result.notes, "\"before\" is the build as it is, measured by its own main skill"))
+		end)
+
+		it("reports a minion skill's minion and skills as the side bar does", function()
+			local result = trial({ groups = { { action = "add", gems = { { name = "Raging Spirits" } } } }, mainSkill = { group = 10 } })
+			assert.is_truthy(result.simulated.mainSkill.minion)
+			assert.is_truthy(result.simulated.mainSkill.minionSkill)
+		end)
+
+		it("works out groups edited: one turned off, one moved, renamed and counted in Full DPS", function()
+			local result = trial({ groups = { { action = "edit", group = 2, groupEnabled = false },
+				{ action = "edit", group = 3, moveTo = 1, label = "Moved", includeInFullDPS = true } } })
+			assert.is_nil(result.values.FullDPS.before)
+			assert.is_true(result.values.FullDPS.after > 0)
+		end)
+
+		for _, case in ipairs({ { "another group", 2 }, { "the main group", 1 } }) do
+			it("works out " .. case[1] .. " deleted", function()
+				local result = trial({ groups = { { action = "delete", group = case[2] } } })
+				assert.are.equals(1, #result.simulated.deletedGroups)
+			end)
+		end
+
+		it("deletes on its copy while the user is asked about deleting a group of theirs, which stays asked", function()
+			local list = build.skillsTab.controls.groupList
+			list.selIndex, list.selValue = 2, build.skillsTab.socketGroupList[2]
+			list:OnSelDelete(2, list.selValue)
+			assert.are.equals("Delete Socket Group", main.popups[1].title)
+			-- A group with gems, and an empty one, which the group list deletes without asking
+			trial({ groups = { { action = "delete", group = 3 }, { action = "add" }, { action = "delete", group = 9 } } })
+		end)
+
+		it("counts only the groups left against Path of Building's limit after deleting one", function()
+			local spark = { action = "add", gems = { { name = "Spark" } } }
+			ok("skills_set", { groups = { spark, spark, spark } })
+			-- Count them as the window does once it draws the tab: 10 groups, where 9 are allowed
+			build.skillsTab:SetDisplayGroup()
+			assert.are.equals(10, GlobalGemAssignments.GemGroupCount)
+			local result = trial({ groups = { { action = "delete", group = 2 } } })
+			assert.is_nil(result.simulated.warnings)
+		end)
+
+		it("puts a Spirit skill it adds in both weapon sets, with skills_set's note", function()
+			local result, done = trial({ groups = { { action = "add", weaponSets = { 1 }, gems = { { name = "Herald of Thunder" } } } } })
+			assert.are.same({ 1, 2 }, result.simulated.changedGroups[1].weaponSets)
+			assert.is_true(anyLine(result.notes, done.note))
+		end)
+
+		for _, case in ipairs({
+			{ "another group", { group = 2 } },
+			{ "another active skill", { group = 2, activeSkill = "Comet" }, add = { action = "add_gem", group = 2, name = "Comet" } },
+			{ "another stat set", { statSet = "Fire-Infused" } },
+			{ "another skill part", { group = 2, part = "Two" }, parts = true },
+		}) do
+			it("measures by " .. case[1] .. " before and after a passive, as choosing it in the side bar would", function()
+				if case.add then
+					ok("skills_set", { groups = { case.add } })
+				end
+				if case.parts then
+					-- No skill in the data has two parts, which is what shows the list: give Spark two for the test
+					local spark = build.data.skills.SparkPlayer
+					finally(function()
+						spark.parts = nil
+					end)
+					spark.parts = { { name = "One" }, { name = "Two" } }
+				end
+				local allocate = { { node = nearest(isAttribute, 1).id, attribute = "Intelligence" } }
+				frame()
+				local untouched = trace()
+				local result = ok("simulate", { mainSkill = case[2], allocate = allocate, fields = FIELDS })
+				assert.are.same(untouched, trace())
+				local switched = ok("skills_set", { mainSkill = case[2] })
+				assert.are.same(switched.mainSkill, result.simulated.mainSkill)
+				assert.are.equals(case[2].part, result.simulated.mainSkill.part)
+				assertValues(result, "before", base())
+				local done = ok("tree_set", { allocate = allocate })
+				assertValues(result, "after", base())
+				assert.are.same(done.statChanges, result.statChanges)
+				assert.is_true(result.values.Mana.after > result.values.Mana.before)
+			end)
+		end
+
+		it("reads another skill's numbers with mainSkill alone, changing nothing", function()
+			local result = trial({ mainSkill = { group = "Spark" } }, { group = 2 })
+			assert.are.same({ }, result.statChanges)
+			assert.is_nil(result.simulated.changedGroups)
+		end)
+
+		it("measures a change to a group by that group, before being the group without the change", function()
+			local result = trial({ groups = { { action = "edit_gem", group = 2, gem = 1, level = 10 } }, mainSkill = { group = 2 } },
+				{ group = 2 })
+			assert.is_true(result.values.TotalDPS.after < result.values.TotalDPS.before)
+		end)
+
+		it("measures before by the same group as after, though the change moved it", function()
+			trial({ groups = { { action = "delete", group = 2 } }, mainSkill = { group = 2 } }, { group = 3 })
+		end)
+
+		it("measures before as the group has it, and says so, for a skill the change adds", function()
+			local groups = { { action = "add_gem", group = 2, name = "Comet" } }
+			local result = ok("simulate", { groups = groups, mainSkill = { group = 2, activeSkill = "Comet" }, fields = FIELDS })
+			assert.is_true(anyLine(result.notes, "does not offer the activeSkill asked for"))
+			ok("skills_set", { mainSkill = { group = 2 } })
+			assertValues(result, "before", base())
+			ok("skills_set", { groups = groups })
+			ok("skills_set", { mainSkill = { activeSkill = "Comet" } })
+			assertValues(result, "after", base())
+		end)
+
+		it("measures before by the same skill as after, though the change moved its place in the list", function()
+			ok("skills_set", { groups = { { action = "add_gem", group = 2, name = "Comet" } } })
+			local groups = { { action = "delete_gem", group = 2, gem = "Spark" } }
+			local result = ok("simulate", { groups = groups, mainSkill = { group = 2, activeSkill = 1 }, fields = FIELDS })
+			ok("skills_set", { mainSkill = { group = 2, activeSkill = "Comet" } })
+			assertValues(result, "before", base())
+			ok("skills_set", { groups = groups })
+			assertValues(result, "after", base())
+		end)
+
+		it("says which weapon set it calculates in by the skill it measures by, not the main skill", function()
+			local wand = "New Item\nAttuned Wand\n100% increased Spell Damage"
+			local function measured()
+				return ok("simulate", { mainSkill = { group = 2 }, equip = { text = wand, slot = "Weapon 1 Swap" }, fields = FIELDS })
+			end
+			local function weaponSets(comet, spark)
+				ok("skills_set", { groups = { { action = "edit", group = 1, weaponSets = { comet } }, { action = "edit", group = 2, weaponSets = { spark } } } })
+				frame()
+			end
+			ok("items_set", { weaponSet = 2 })
+			-- Comet, the main skill, in weapon set 2, the slot's; Spark, measured by, is not
+			weaponSets(2, 1)
+			assert.is_true(anyLine(measured().notes, "weapon set 1, the measured skill's, so Weapon 1 Swap changes nothing there"))
+			-- The other way round the item counts for Spark, and there is nothing to say
+			weaponSets(1, 2)
+			local result = measured()
+			assert.is_false(anyLine(result.notes, "weapon set"))
+			ok("skills_set", { mainSkill = { group = 2 } })
+			assertValues(result, "before", base())
+			equip(wand, "Weapon 1 Swap")
+			assertValues(result, "after", base())
+			assert.are_not.equals(result.values.TotalDPS.before, result.values.TotalDPS.after)
+		end)
+
+		it("works out gems with an item, a passive and an option, as making all of them does", function()
+			local request = {
+				groups = { { action = "add_gem", group = 1, name = "Magnified Area I" } },
+				-- The main skill's group, so "before" is calculated apart, on a stand-in without the gem
+				mainSkill = { group = 1 },
+				equip = { text = HELMET, slot = "Helmet" },
+				allocate = { { node = nearest(isAttribute, 1).id, attribute = "Intelligence" } },
+				config = McpProtocol.Object({ buffOnslaught = true }),
+				fields = FIELDS,
+			}
+			frame()
+			local untouched = trace()
+			local before = base()
+			local result = ok("simulate", request)
+			assert.are.same(untouched, trace())
+			assertValues(result, "before", before)
+			ok("skills_set", { groups = request.groups })
+			equip(HELMET, "Helmet")
+			ok("tree_set", { allocate = request.allocate })
+			ok("config_set", { options = request.config })
+			assertValues(result, "after", base())
+		end)
+
+		it("refuses what skills_set would, in its words, before working anything out", function()
+			local full, quick = spy.on(build.calcsTab.calcs, "buildOutput"), spy.on(build.calcsTab.calcs, "getMiscCalculator")
+			finally(function()
+				full:revert()
+				quick:revert()
+			end)
+			for _, args in ipairs({
+				{ groups = { { action = "add_gem", group = 1, name = "Nonsense Gem" } } },
+				{ groups = { { action = "edit", group = 12, label = "X" } } },
+				{ groups = { { action = "edit_gem", group = 9, gem = 1, level = 5 } } },
+				{ mainSkill = { group = "Nonsense" } },
+			}) do
+				assert.are.equals(fails("skills_set", args), fails("simulate", args))
+			end
+			assert.spy(full).was_not_called()
+			assert.spy(quick).was_not_called()
+			-- The lists a stat set comes from are filled by a calculation; skills_set recalculates the build as it refuses
+			local untouched = trace()
+			local args = { mainSkill = { statSet = "Nonsense" } }
+			local message = fails("simulate", args)
+			assert.are.same(untouched, trace())
+			assert.are.equals(fails("skills_set", args), message)
+		end)
+
+		it("warns of more than 5 supports in its answer, leaving the build's own warnings", function()
+			local before = copyTable(build.calcsTab.mainEnv.itemWarnings)
+			local result = ok("simulate", { groups = { { action = "add_gem", group = 1, name = "Magnified Area I" } } })
+			assert.are.same({ "Comet" }, result.simulated.warnings.tooManySupports)
+			assert.are.same(before, build.calcsTab.mainEnv.itemWarnings)
+		end)
+
+		it("says when no group changed is the main skill or counted in Full DPS, unless it measures by one", function()
+			local NOTE = "None of the groups changed is the main skill or counted in Full DPS"
+			local function noted(args)
+				return anyLine(ok("simulate", args).notes, NOTE)
+			end
+			local aside = { { action = "add_gem", group = 3, name = "Magnified Area I" } }
+			assert.is_true(noted({ groups = aside }))
+			assert.is_false(noted({ groups = aside, mainSkill = { group = 3 } }))
+			assert.is_false(noted({ groups = { { action = "add_gem", group = 1, name = "Magnified Area I" } } }))
+			assert.is_false(noted({ groups = { { action = "delete", group = 1 } } }))
+			assert.is_false(noted({ groups = { { action = "edit", group = 3, includeInFullDPS = true } } }))
+			ok("skills_set", { groups = { { action = "edit", group = 3, includeInFullDPS = true } } })
+			assert.is_false(noted({ groups = { { action = "edit", group = 3, includeInFullDPS = false } } }))
+		end)
+
+		it("leaves nothing behind, a half typed gem name included, also when the calculation fails", function()
+			build.partyTab.enableExportBuffs = true
+			frame()
+			local tab = build.skillsTab
+			tab.controls.groupList.selIndex = 1
+			tab:SetDisplayGroup(tab.socketGroupList[1])
+			tab.gemSlots[7].nameSpec:SetText("Magni")
+			local untouched = trace()
+			ok("simulate", { groups = { { action = "add_gem", group = 1, name = "Magnified Area I" }, { action = "delete", group = 2 } } })
+			assert.are.same(untouched, trace())
+			ok("simulate", { mainSkill = { group = 1, statSet = "Fire-Infused" }, fields = FIELDS })
+			assert.are.same(untouched, trace())
+			local broken = stub(build.calcsTab.calcs, "getMiscCalculator", function()
+				error("no calculator today")
+			end)
+			finally(function()
+				broken:revert()
+			end)
+			local message = fails("simulate", { groups = { { action = "add_gem", group = 1, name = "Magnified Area I" } } })
+			assert.is_truthy(message:find("no calculator today", 1, true), message)
+			assert.are.same(untouched, trace())
+		end)
+
+		it("works out other changes without a copy of the Skills tab, and names both arguments when given none", function()
+			local made = spy.on(common.classes.SkillsTab, "SkillsTab")
+			finally(function()
+				made:revert()
+			end)
+			ok("simulate", { equip = { text = HELMET, slot = "Helmet" }, config = McpProtocol.Object({ buffOnslaught = true }) })
+			local message = fails("simulate", { groups = McpProtocol.Array({ }), mainSkill = McpProtocol.Object({ }) })
+			assert.is_truthy(message:find("'groups' or 'mainSkill'", 1, true), message)
+			assert.spy(made).was_not_called()
+			ok("simulate", { mainSkill = { group = 2 } })
+			assert.spy(made).was_called()
+		end)
+	end)
+
 	describe("calcs_breakdown", function()
 		-- The "...Calcs" choices an object holds, as the build saves them (not the skill lists shown).
 		local function calcsFields(object)
