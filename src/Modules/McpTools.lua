@@ -9,7 +9,8 @@
 --  * Nothing that changes the build, replaces it, or opens one of PoB's
 --    dialogs runs while the user has a dialog open.
 --  * A change marks the build as unsaved and recalculates it as PoB itself
---    does; the server never saves on its own.
+--    does; the server never saves the build on its own. It keeps safety
+--    copies of it (Modules/McpSafetyCopies).
 --  * Dialogs a tool opens are closed again; the user's own are left alone.
 --
 local McpProtocol = LoadModule("Modules/McpProtocol")
@@ -73,7 +74,8 @@ local INSTRUCTIONS = t_concat({
 	"This server drives the Path of Building (PoE2) window open on the user's computer: builds for Path of Exile 2.",
 	"All numbers come from Path of Building's own calculations for the open build.",
 	"Start with app_status, and read the open build with build_stats before changing anything.",
-	"Changes made here show in the window and mark the build as unsaved; the server never saves on its own.",
+	"Changes made here show in the window and mark the build as unsaved; the server never saves the build on its own, but keeps safety copies of it, before changes and every few minutes.",
+	"To go back to an earlier state, list them with builds_list (folder 'MCP safety copies/<the build's folder and name>/', or 'MCP safety copies/(not saved yet)/<its name>/' for a build without a file) and open one with build_open.",
 	"Never discard the user's unsaved work unless they agreed.",
 	"For the Configuration tab (enemy, buffs, conditions, configuration sets, custom modifiers), read it with config_get first and give config_set the var names it lists.",
 	"For skills and gems, read the Skills tab with skills_get first; skills_rank_supports answers after a few seconds, while the window keeps working.",
@@ -656,6 +658,11 @@ function Registry:Helpers()
 		return not entry or entry.done == true
 	end
 
+	--- The safety copies the server keeps (Modules/McpSafetyCopies); nil when it keeps none.
+	function T.SafetyCopies()
+		return registry.copies
+	end
+
 	--- Run fn(...) and pass its result, or its failure, to a deferred tool's resolve.
 	--- Nothing runs once the call was answered (for example, it timed out), and a
 	--- tool that changes the build does not run while the user has a dialog open.
@@ -692,6 +699,9 @@ function Registry:Call(def, args, finish)
 	if (changesBuild(def) or def.usesDialog) and main.popups[1] then
 		return finish(nil, DIALOG_OPEN)
 	end
+	if def.modifies and self.copies then
+		self.copies:BeforeChange()
+	end
 	local ctx = { changed = false }
 	function ctx:Changed()
 		self.changed = true
@@ -719,6 +729,9 @@ function Registry:Call(def, args, finish)
 			if outputBefore and type(result) == "table" and result.statChanges == nil then
 				result.statChanges = statChanges(build, outputBefore, build.calcsTab.mainOutput)
 			end
+		end
+		if ok and type(result) == "table" and changesBuild(def) and self.copies then
+			result.safetyCopy = self.copies:TakeFailure()
 		end
 		if not ok then
 			return finish(nil, failureMessage(result))
@@ -799,9 +812,12 @@ function Registry:StartDeferred(def, deferred, complete, fail)
 	end
 end
 
---- Called every frame by the server: gives deferred calls' work its turn, and fails
---- deferred calls that took too long.
+--- Called every frame by the server: gives deferred calls' work its turn, fails deferred calls
+--- that took too long, and has unsaved changes copied now and then.
 function Registry:OnFrame()
+	if self.copies then
+		self.copies:OnFrame()
+	end
 	for i = #self.pending, 1, -1 do
 		local entry = self.pending[i]
 		if entry and entry.work and not entry.done then

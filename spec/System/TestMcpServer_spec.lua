@@ -612,6 +612,16 @@ describe("MCP server", function()
 		end)
 	end)
 
+	it("keeps safety copies with the tools it loads itself, and none with others", function()
+		local server = McpServer.New({ })
+		local copies = server:Tools().copies
+		assert.is_truthy(copies)
+		assert.are.equals(copies, server:Tools().copies)
+		local registry = { }
+		assert.are.equals(registry, McpServer.New({ tools = registry }):Tools())
+		assert.is_nil(registry.copies)
+	end)
+
 	describe("idle frames", function()
 		it("waits up to 100 ms for traffic while nobody uses the window", function()
 			local server, socket, advance = startServer()

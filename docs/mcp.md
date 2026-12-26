@@ -104,9 +104,15 @@ requests, so you can see what a client did.
 - Nothing replaces the open build while it has unsaved changes, unless the client explicitly asks to discard them; clients
   are told to do that only when you agree. A build that cannot be opened leaves the open one as it was.
 - Tools that change the build are refused while you have a dialog open in Path of Building. Changes mark the build as
-  unsaved, so Path of Building asks before closing it. The server never saves on its own: build files are written only by
-  `build_save`, `build_export_planner` (the game's BuildPlanner folder) and `builds_manage`, and none of them replaces an
-  existing file unless told to; deleting a build or folder needs your agreement.
+  unsaved, so Path of Building asks before closing it. The server never saves your build on its own: build files are written
+  only by `build_save`, `build_export_planner` (the game's BuildPlanner folder) and `builds_manage`, and none of them
+  replaces an existing file unless told to; deleting a build or folder needs your agreement.
+- While it is on, the server keeps safety copies of the open build, in the folder `MCP safety copies` of your builds folder:
+  before a tool changes the build (at most one every 5 minutes), before a tool replaces unsaved changes with another build,
+  and every 5 minutes while there are unsaved changes, your own included. The newest 20 of each build stay. To go back, ask
+  your client: the copy opens under the build's own name as unsaved changes, so the file changes only when you save, and
+  what the file has is copied first. A copy opened from the build list is a build of its own; once you save over a copy, it
+  is yours and is never deleted.
 - Build links are downloaded by Path of Building itself. A build is uploaded only by `build_upload`, which is refused
   unless you agreed.
 - `trade_search` and `trade_price` search the Path of Exile 2 trade site with the Path of Exile login Path of Building
@@ -123,8 +129,8 @@ requests, so you can see what a client did.
 | Tool | What it does |
 |---|---|
 | `app_status` | Version, what is open, unsaved changes, dialogs, whether Path of Building is logged in to Path of Exile (never the login itself) |
-| `builds_list` | Saved builds and folders, with Path of Building's search and sort |
-| `build_open` | Open a saved build, a build code, a build link (pobb.in, poe.ninja, Maxroll) or a new build |
+| `builds_list` | Saved builds and folders, with Path of Building's search and sort; the safety copies in their own folder |
+| `build_open` | Open a saved build, a safety copy, a build code, a build link (pobb.in, poe.ninja, Maxroll) or a new build |
 | `build_save` | Save, or save under a new name |
 | `build_export` | The build's share code, or its XML in pages |
 | `build_export_planner` | Write the build as a `.build` file for the in-game build planner (one tree, skill set and item set, or one file per loadout), as Import/Export's export does |
@@ -569,6 +575,7 @@ any other call.
 | `src/Modules/McpSettingsDialog.lua` | The *Local MCP server* dialog. |
 | `src/Modules/McpTools.lua` | The tool framework: registration, calls, dialogs, deferred results, size limits, paging; the prompts. |
 | `src/Modules/McpTools/*.lua` | The tools, one file per area of the window. |
+| `src/Modules/McpSafetyCopies.lua` | The safety copies: when one is made, where, which are deleted, and which build one belongs to. |
 | `mcpb/` | The Claude desktop app extension: `manifest.json` and `server/index.js`, a stdio-to-HTTP bridge without dependencies that reads the port and token from the settings file. Tests: `node --test mcpb/test/*.test.js`. |
 | `src/Modules/McpPricing.lua` | `trade_price`'s pricing: reads the item, picks what drives its price, builds the searches, reads the Currency Exchange rates and sums up the listings. No requests. |
 
@@ -586,8 +593,14 @@ for an unfocused window unless a coroutine is yielded, so while the server runs 
 waits in `socket.select` (at most 90 ms) while nobody uses the window. A deferred tool call (a download, a support ranking) can do some work every frame until it answers; the
 window does not wait idle while one is pending. Changes to Path of Building's own files are
 kept to hooks: `main:ProcessModeChange`, `main:SettingsPath` (an installed copy's `Settings-MCP.xml`) and the server calls in `Main.lua`, `buildMode:ProcessBuildFlag` and
-`buildMode:HasUnsavedChanges` in `Build.lua`, and each Configuration option control's `eligible` in `ConfigTab.lua`
-(whether the build shows the option, whatever the search box and *Show All* say).
+`buildMode:HasUnsavedChanges` in `Build.lua`, each Configuration option control's `eligible` in `ConfigTab.lua`
+(whether the build shows the option, whatever the search box and *Show All* say), and `ScanFolder` in
+`BuildListHelpers.lua` (the build list reads the safety copies only once their folder is opened).
+
+**Safety copies.** A copy is a build file with a comment at its end that names its build; Path of Building leaves comments
+out when it saves, so one the user saved over is no copy any more. Composing one is made to leave no trace in the window
+(the Notes tab's colour codes, the tree search). `Server:Tools()` gives them to the tools it loads itself, so the specs'
+registries make none. Measured on a 42 KB build: 30 ms per copy with 20 there, and nothing when one has the same contents.
 
 **Adding a tool.** Register it in the matching `McpTools/*.lua` with `T.Tool { name, title, description, input, required,
 readOnly/destructive/idempotent/openWorld, modifies/usesDialog/replacesBuild, needsBuild, maxBytes, run }`. Call the same

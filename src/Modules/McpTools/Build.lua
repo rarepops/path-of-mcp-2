@@ -11,6 +11,7 @@ local t_concat = table.concat
 local s_format = string.format
 
 local buildListHelpers = LoadModule("Modules/BuildListHelpers")
+local McpSafetyCopies = LoadModule("Modules/McpSafetyCopies")
 
 -- Remove PoB colour codes (^7, ^xRRGGBB) from display text.
 local function clean(text)
@@ -225,7 +226,8 @@ T.Tool {
 	description = "Lists the builds saved in Path of Building's builds folder with their class, ascendancy and level, as the build "
 		.. "screen shows them. Without search it lists one folder (the top one unless 'folder' is given); with search it looks "
 		.. "through every folder with PoB's own filter (words match the name, folder or class; 'class:Witch' matches the class or "
-		.. "ascendancy only). Pass a build's 'path' to build_open to open it.",
+		.. "ascendancy only). Pass a build's 'path' to build_open to open it. The safety copies the server keeps are in "
+		.. "'MCP safety copies/', in a folder per build, named by their time; a search looks through them only when 'folder' is there.",
 	readOnly = true,
 	idempotent = true,
 	needsBuild = false,
@@ -241,7 +243,8 @@ T.Tool {
 		if folder ~= "" and not folder:match("/$") then
 			folder = folder .. "/"
 		end
-		local index = buildListHelpers.ScanFolder("")
+		-- From the top folder the scan leaves the safety copies out, as in the window: it starts in their folder to list them.
+		local index = buildListHelpers.ScanFolder(McpSafetyCopies.Holds(folder) and folder or "")
 		local list = buildListHelpers.FilterList(index, folder, args.search)
 		buildListHelpers.SortList(list, (args.sort or "name"):upper())
 		local entries = { }
@@ -667,6 +670,9 @@ local function switchToBuild(...)
 	if current then
 		previous = { dbFileName = current.dbFileName, buildName = current.buildName, unsaved = current:HasUnsavedChanges() }
 		previous.xml = previous.unsaved and current:SaveDB("code") or nil
+		if previous.unsaved and T.SafetyCopies() then
+			T.SafetyCopies():Make(current, previous.xml)
+		end
 		-- Dev Mode saves a build when it closes; the caller decided this one may be replaced
 		-- (no unsaved changes, or the user chose to lose them), so nothing is written.
 		current.abortSave = true
@@ -703,7 +709,8 @@ T.Tool {
 		.. "XML), 'link' (a build link from a site Path of Building supports; it downloads it) or 'new' (an empty build). It refuses "
 		.. "while the open build has unsaved changes unless discard_unsaved is true, which you may only pass when the user agreed "
 		.. "to lose them. A build that cannot be opened leaves the open one as it was. Builds opened from a code, link or 'new' have "
-		.. "no file until build_save names them.",
+		.. "no file until build_save names them. A safety copy (see builds_list) opens as unsaved changes of the build it is a copy "
+		.. "of, whose file changes only when it is saved.",
 	destructive = true,
 	needsBuild = false,
 	replacesBuild = true,
@@ -729,6 +736,17 @@ T.Tool {
 		if args.path then
 			local relative, xml = readSavedBuild(args.path)
 			checkOpenable(xml)
+			local original = McpSafetyCopies.Original(relative, xml)
+			if original then
+				local file = original.file and buildFolderPath(original.file, "The build this safety copy names")
+				if file and T.SafetyCopies() then
+					T.SafetyCopies():MakeOfFile(file)
+				end
+				local build = switchToBuild(file and main.buildPath .. file or false, original.name, xml)
+				return { opened = buildSummary(build), note = file
+					and s_format("This is a safety copy of '%s', opened as unsaved changes of that build: its file changes only when the build is saved.", file)
+					or "This is a safety copy of a build that has no file (any more): give build_save a name to keep it." }
+			end
 			local build = switchToBuild(main.buildPath .. relative, relative:match("([^/]+)%.[xX][mM][lL]$"))
 			return { opened = buildSummary(build) }
 		elseif args.code then

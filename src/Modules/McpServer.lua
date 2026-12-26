@@ -177,7 +177,11 @@ end
 
 -- The tool framework (Modules/McpTools) with the tool files loaded, on first use.
 function Server:Tools()
-	self.tools = self.tools or self.deps.tools or LoadModule("Modules/McpTools").Default()
+	self.tools = self.tools or self.deps.tools
+	if not self.tools then
+		self.tools = LoadModule("Modules/McpTools").Default()
+		self.tools.copies = LoadModule("Modules/McpSafetyCopies").New()
+	end
 	return self.tools
 end
 

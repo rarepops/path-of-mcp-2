@@ -85,6 +85,10 @@ describe("MCP tools", function()
 				assert.is_nil(registry.instructions:lower():find(word:lower(), 1, true), word)
 			end
 		end)
+
+		it("keeps its instructions within what Claude Code reads of them", function()
+			assert.is_true(#McpTools.New({ }).instructions <= 4096)
+		end)
 	end)
 	describe("calls", function()
 		local now, registry, T

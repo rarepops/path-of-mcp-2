@@ -18,6 +18,10 @@ _Avoid_: current build, active build
 **Unsaved changes**:
 Changes to the open build not yet written to its file. Never thrown away without the user's agreement.
 
+**Safety copy**:
+A copy of the open build that the MCP server keeps by itself, so that a change can be taken back. It is a build file in the builds folder, marked as a copy until the user saves over it.
+_Avoid_: backup, autosave, snapshot
+
 **Build code**:
 A whole build packed into one text string for sharing.
 _Avoid_: share code, export string

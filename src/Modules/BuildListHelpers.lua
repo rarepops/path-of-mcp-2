@@ -107,7 +107,8 @@ local function ScanFolder(subPath)
 				fullFileName = main.buildPath..currentSubPath..folderName,
 				modified = folder.modified
 			})
-			if not scanDir(nextSubPath) then return false end
+			-- MCP safety copies (Modules/McpSafetyCopies) are many: they are read once their folder is opened.
+			if nextSubPath ~= "MCP safety copies/" and not scanDir(nextSubPath) then return false end
 		end
 		return true
 	end
