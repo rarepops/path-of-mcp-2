@@ -361,7 +361,9 @@ nothing in the build or the Items tab changes. Try the item with `simulate` and 
   dropdowns; flasks and charms are magic at most; a unique or relic comes without modifiers (the window opens its text
   editor for them). `affix` chooses a prefix or suffix of a crafted item as its dropdown and roll slider do: the options
   are the dropdown's (a modifier group another prefix or suffix already has is not offered), by label or mod id, `tier` 1
-  the best, `roll` 0 to 1. `modifier` offers the sources *Add modifier...* offers for the item (Prefix and Suffix only for
+  the best, `roll` 0 to 1. A modifier with two values ("Adds # to # Physical Damage") rolls both there; where an item's
+  values were rolled apart in the window, its `roll` is the list of them. `modifier` offers the sources *Add modifier...*
+  offers for the item (Prefix and Suffix only for
   items that are not crafted, Essence, Desecrated and Rune-Influenced where the base has them, Emotion for jewels, Custom).
   `anoint` takes a notable of the anoint list, in the anoint slots the editor shows (*Anoint 2...* to *4...* only where the
   item allows them and the one before is taken), or removes one; it says when the notable is already allocated or anointed.

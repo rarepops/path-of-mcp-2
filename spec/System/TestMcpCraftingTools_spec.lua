@@ -273,6 +273,61 @@ describe("MCP items_craft", function()
 		end
 	end)
 
+	it("sets a modifier with two values, both at the roll asked for, and goes on working with that item", function()
+		local before = tabState()
+		local ring = craft({ action = "create", base = "Iron Ring" }).item
+		local label = "Adds # to # Physical Damage to Attacks"
+		local option = craft({ action = "affix", item = ring, search = label }).options[1]
+		assert.are.equals(label, option.label)
+		-- The best tier's "(a-b) to (c-d)"
+		local lowA, highA, lowB, highB = option.best[1]:match("%((%d+)%-(%d+)%) to %((%d+)%-(%d+)%)")
+		local function added(result)
+			for _, line in ipairs(result.explicitMods) do
+				local low, high = line:match("^Adds ([%d%.]+) to ([%d%.]+) Physical Damage to Attacks$")
+				if low then
+					return { tonumber(low), tonumber(high) }
+				end
+			end
+		end
+		-- The default roll is in between, 0 and 1 are the two ends, for both values
+		local middle = craft({ action = "affix", item = ring, modifier = label })
+		assert.are.equals(main.defaultItemAffixQuality, middle.affixes[1].roll)
+		local values = added(middle)
+		assert.is_true(values[1] > tonumber(lowA) and values[1] < tonumber(highA)
+			and values[2] > tonumber(lowB) and values[2] < tonumber(highB), table.concat(middle.explicitMods, "; "))
+		local lowest = craft({ action = "affix", item = ring, modifier = label, roll = 0 })
+		assert.are.same({ tonumber(lowA), tonumber(lowB) }, added(lowest))
+		assert.are.equals(0, lowest.affixes[1].roll)
+		local highest = craft({ action = "affix", item = ring, modifier = label, roll = 1 })
+		assert.are.same({ tonumber(highA), tonumber(highB) }, added(highest))
+		assert.are.equals(1, highest.affixes[1].roll)
+		assert.are.same({ "Adds " .. highA .. " to " .. highB .. " Physical Damage to Attacks" }, highest.affixes[1].lines)
+		-- The item's other lists still work, its own slot's too, sorted as well
+		assert.is_true(craft({ action = "affix", item = highest.item }).page.total > 5)
+		assert.is_true(craft({ action = "affix", item = highest.item, affix_type = "suffix" }).page.total > 5)
+		local sorted = craft({ action = "affix", item = highest.item, affix_index = 1, sort_by = "Life" })
+		assert.are.same({ type = "prefix", index = 1 }, sorted.affixSlot)
+		assert.is_number(sorted.options[1].value)
+		assert.are.same(before, tabState())
+	end)
+
+	it("says each value's roll when they were rolled apart, as the window's own sliders let them be", function()
+		-- A hybrid modifier's two lines, each with a value of its own
+		local vest = craft({ action = "create", base = "Leather Vest" }).item
+		local hybrid = "LocalIncreasedEvasionAndLife1"
+		local set = craft({ action = "affix", item = vest, modifier = hybrid, roll = 1 })
+		assert.are.same({ "13% increased Evasion Rating", "+10 to maximum Life" }, set.affixes[1].lines)
+		assert.are.equals(1, set.affixes[1].roll)
+		local apart = set.item:gsub("{range:1}" .. hybrid, "{range:0,1}" .. hybrid)
+		local result = craft({ action = "affix", item = apart, affix_type = "suffix", modifier = "+#% to Fire Resistance" })
+		assert.are.same({ 0, 1 }, result.affixes[1].roll)
+		assert.are.same({ "6% increased Evasion Rating", "+10 to maximum Life" }, result.affixes[1].lines)
+		assert.is_truthy(contains(result.explicitMods, "6% increased Evasion Rating"), table.concat(result.explicitMods, "; "))
+		-- Both at one roll, however it was written, are one roll
+		local together = set.item:gsub("{range:1}" .. hybrid, "{range:0.5,0.5}" .. hybrid)
+		assert.are.equals(0.5, craft({ action = "affix", item = together, affix_type = "suffix", modifier = "+#% to Fire Resistance" }).affixes[1].roll)
+	end)
+
 	-- Prefixes only this test offers, by id; they are gone when it ends. Each is { group, line }.
 	local function standInPrefixes(item, prefixes)
 		local affixes = new("Item"):Item(item).affixes

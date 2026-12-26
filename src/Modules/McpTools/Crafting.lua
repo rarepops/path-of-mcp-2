@@ -139,11 +139,24 @@ end
 ------------------------------------------------------------------------------
 
 -- The affix dropdown of a crafted item's prefix or suffix, as the tab fills it (ItemsTab:UpdateAffixControl),
--- on a stand-in control.
+-- on a stand-in control. Its second value's and later sliders are left out: nothing here moves them.
 local function affixControl(proxy, item, outputTable, index)
-	local control = { slider = { } }
+	local control = { slider = { }, rollSliders = { } }
 	proxy:UpdateAffixControl(control, item, outputTable == "prefixes" and "Prefix" or "Suffix", outputTable, index)
 	return control
+end
+
+-- A modifier's roll as the item has it: one for all its values, or one per value when they were rolled apart.
+local function itemRoll(range)
+	if type(range) ~= "table" then
+		return type(range) == "number" and range or nil
+	end
+	for i = 2, #range do
+		if range[i] ~= range[1] then
+			return T.Array(copyTable(range))
+		end
+	end
+	return range[1]
 end
 
 -- A crafted item's prefixes and suffixes as its dropdowns and roll sliders show them.
@@ -160,16 +173,16 @@ local function affixSlots(proxy, item)
 				local position = type(chosen) == "table" and isValueInArray(chosen.modList, affix.modId)
 				entry.id = affix.modId
 				entry.affix = mod.affix
-				local lines = { }
-				for _, line in ipairs(mod) do
-					t_insert(lines, itemLib.applyRange(line, affix.range or 0.5))
+				local lines, lineRanges = { }, itemLib.getModLineRanges(mod, affix.range or 0.5)
+				for i, line in ipairs(mod) do
+					t_insert(lines, itemLib.applyRange(line, lineRanges[i]))
 				end
 				entry.lines = T.Array(lines)
 				if position and #chosen.modList > 1 then
 					entry.tier = #chosen.modList - position + 1
 					entry.tiers = #chosen.modList
 				end
-				entry.roll = type(affix.range) == "number" and affix.range or nil
+				entry.roll = itemRoll(affix.range)
 				entry.fractured = affix.fractured or nil
 			else
 				entry.empty = true
