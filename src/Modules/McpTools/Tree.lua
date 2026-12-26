@@ -609,6 +609,18 @@ local function isCalled(spec, node, name)
 	return clean(node.dn):lower() == name or (node.isMultipleChoiceVariant and clean(spec.tree.nodes[node.id].dn):lower() == name)
 end
 
+-- The passives of the tree called name (ignoring case).
+local function nodesCalled(spec, name)
+	local wanted = clean(name):lower()
+	local found = { }
+	for _, node in pairs(spec.nodes) do
+		if node.dn and node.type ~= "OnlyImage" and isCalled(spec, node, wanted) then
+			t_insert(found, node)
+		end
+	end
+	return found
+end
+
 -- The node a client names, by id or by its exact name (ignoring case); fails saying which to give.
 local function findNode(spec, ref, prefix)
 	if type(ref) == "number" then
@@ -618,13 +630,7 @@ local function findNode(spec, ref, prefix)
 		end
 		return node
 	end
-	local wanted = clean(ref):lower()
-	local found = { }
-	for _, node in pairs(spec.nodes) do
-		if node.dn and node.type ~= "OnlyImage" and isCalled(spec, node, wanted) then
-			t_insert(found, node)
-		end
-	end
+	local found = nodesCalled(spec, ref)
 	if found[2] then
 		t_sort(found, byId)
 		local listed = { }
@@ -1346,8 +1352,15 @@ local POWER_SORT_COLUMNS = { type = 1, power = 3, points = 4, perPoint = 5 }
 local POWER_SORTS = { "power", "perPoint", "points", "type" }
 local POWER_TYPES = { "normal", "notable", "keystone" }
 
--- The node power calculation running, by its deferred call's resolve: one at a time.
+-- The node power calculation or passive plan running, by its deferred call's resolve: one at a time.
 local runningPower
+
+-- Fail while one of them runs.
+local function checkNothingRunning()
+	if runningPower and not T.Answered(runningPower) then
+		T.Fail("A node power calculation or a passive plan is still running; wait for its answer, then try again.")
+	end
+end
 
 -- The stat to work out, from the Tree tab's node power list: by label or output key, or, without one,
 -- the stat the Tree tab has chosen (Combined DPS when it has none or shows "Offence/Defence").
@@ -1491,9 +1504,7 @@ T.Tool {
 	run = function(args)
 		local build = T.Build()
 		build:ProcessBuildFlag()
-		if runningPower and not T.Answered(runningPower) then
-			T.Fail("A node power calculation is still running; wait for its answer, then try again.")
-		end
+		checkNothingRunning()
 		local stat = findPowerStat(build, args.stat)
 		local calcsTab = build.calcsTab
 		local maxDepth = calcsTab.nodePowerMaxDepth
@@ -1577,6 +1588,27 @@ T.SIMULATE_TREE_INPUT = {
 	allocate = ALLOCATE_LIST_INPUT,
 }
 
+-- The top bar's point counter as it would show a tree once calculated as output (buildMode:EstimatePlayerProgress).
+local function pointsUsed(build, spec, output)
+	local used, ascendancyUsed, _, _, weaponSet1Used, weaponSet2Used, weaponSet3Used = spec:CountAllocNodes()
+	local setUsed = { weaponSet1Used, weaponSet2Used, weaponSet3Used }
+	local setCount = math.max(build.itemsTab:GetWeaponSetCount(), weaponSet3Used > 0 and 3 or 2)
+	-- A weapon set point is spent once for a node in every set, so only the most used set costs points
+	local shared = -math.max(weaponSet1Used, weaponSet2Used, weaponSet3Used)
+	for set = 1, setCount do
+		shared = shared + setUsed[set]
+	end
+	local weaponSetMax = build.maxWeaponSets + (output.PassivePointsToWeaponSetPoints or 0)
+	local result = {
+		passives = { used = used - shared, max = 99 + build.maxWeaponSets + (output.ExtraPoints or 0) },
+		ascendancy = { used = ascendancyUsed, max = 8 },
+	}
+	for set = 1, setCount do
+		result["weaponSet" .. set] = { used = setUsed[set], max = weaponSetMax }
+	end
+	return result
+end
+
 --- simulate's passive tree changes: tree_set's removals and allocations, checked and made as tree_set
 --- plans them, on a copy of the active tree, so the build's own tree is left as it is. Returns spec (the copy,
 --- for Path of Building's calculator, as the tree selector's tooltip works out another tree), simulated
@@ -1591,25 +1623,510 @@ function T.SimulatePassives(build, request)
 		t_insert(notes, "The character level is automatic, so Path of Building would change it with the points used; "
 			.. "as its tooltips do, this works the change out at the level the build has now.")
 	end
-	-- As buildMode:EstimatePlayerProgress counts them for the top bar
 	local function points(output)
-		local used, ascendancyUsed, _, _, weaponSet1Used, weaponSet2Used, weaponSet3Used = copy:CountAllocNodes()
-		local setUsed = { weaponSet1Used, weaponSet2Used, weaponSet3Used }
-		local setCount = math.max(build.itemsTab:GetWeaponSetCount(), weaponSet3Used > 0 and 3 or 2)
-		-- A weapon set point is spent once for a node in every set, so only the most used set costs points
-		local shared = -math.max(weaponSet1Used, weaponSet2Used, weaponSet3Used)
-		for set = 1, setCount do
-			shared = shared + setUsed[set]
-		end
-		local weaponSetMax = build.maxWeaponSets + (output.PassivePointsToWeaponSetPoints or 0)
-		local result = {
-			passives = { used = used - shared, max = 99 + build.maxWeaponSets + (output.ExtraPoints or 0) },
-			ascendancy = { used = ascendancyUsed, max = 8 },
-		}
-		for set = 1, setCount do
-			result["weaponSet" .. set] = { used = setUsed[set], max = weaponSetMax }
-		end
-		return result
+		return pointsUsed(build, copy, output)
 	end
 	return { spec = copy, simulated = simulated, notes = notes, points = points }
 end
+
+------------------------------------------------------------------------------
+-- tree_plan
+------------------------------------------------------------------------------
+
+-- Goals.lua has the weights' schema and the score. McpTools.lua loads it before this file.
+if not T.Goals then
+	LoadModule("Modules/McpTools/Goals", T)
+end
+
+-- The points a plan spends when the client does not say, and at most.
+local PLAN_POINTS, PLAN_MAX_POINTS = 10, 40
+local PLAN_MAX_AVOID = 50
+-- The search, as measured on 12 cases (5 to 30 points, two builds, several goals), where taking any branch of a plan away
+-- and spending its points again found nothing better: for each count of points the PLAN_WIDTH best sets, a passive
+-- worth what it gives on its own; the PLAN_CHECKED best of the full count, and the best of every other, measured for
+-- real; then, for at most PLAN_ROUNDS rounds, again with what each passive is worth beside the best plan (the
+-- PLAN_LIKELY most promising, and the plan's own). A search four times as wide found the same plan. With 40 points it can
+-- keep the worse of two ways of the same length to a far group of passives (125% more damage where 135% was there), and
+-- neither a wider search nor more rounds or starting plans changed that.
+local PLAN_WIDTH, PLAN_CHECKED, PLAN_ROUNDS, PLAN_LIKELY = 20, 40, 3, 300
+-- No new round starts this long after the beginning; the best plan so far is then the answer.
+local PLAN_LAST_ROUND_MS = 90 * 1000
+-- A plan's share of a frame, as the Items tab's sorts take theirs.
+local PLAN_FRAME_MS = 50
+local PLAN_TIMEOUT_SECONDS = 120
+-- 40 points and their steps are a few KB.
+local PLAN_MAX_BYTES = 24 * 1024
+
+-- The passives the client would not have, by id: each named by id or exact name, as tree_set finds them; a name that
+-- several passives share means all of them.
+local function avoidedPassives(spec, refs)
+	local avoid = { }
+	for i, ref in ipairs(refs or { }) do
+		local found = type(ref) == "string" and nodesCalled(spec, ref)
+		if not (found and found[1]) then
+			found = { findNode(spec, ref, s_format("avoid[%d]: ", i - 1)) }
+		end
+		for _, node in ipairs(found) do
+			avoid[node.id] = true
+		end
+	end
+	return avoid
+end
+
+-- Whether a plan may take a passive: one the tree shows to pick and not locked (isPickable), not in an ascendancy, a
+-- keystone only when asked, and none that tree_set would refuse: one only for a weapon set or with a choice to make
+-- (no way in today's tree leads to either), or a keystone or jewel socket beside weapon set passives.
+local function planMayTake(spec, viewer, node, keystones, avoid)
+	return not (node.alloc or avoid[node.id] or node.ascendancyName or node.isOnlyWeaponSet
+			or node.isMultipleChoiceVariant or node.isMultipleChoiceOption
+			or (node.type == "Keystone" and not keystones)
+			or (isGlobal(node) and viewer:IsConnectedToWeaponSetNodes(node)))
+		and isPickable(spec, node)
+end
+
+-- Two sets of the same size in the order of their ids.
+local function idsBefore(a, b)
+	for i = 1, #a do
+		if a[i] ~= b[i] then
+			return a[i] < b[i]
+		end
+	end
+	return false
+end
+
+-- The better of two plans measured for real: the one worth more, then the one that spends fewer points, then by id.
+local function betterPlan(a, b)
+	if a.worth ~= b.worth then
+		return a.worth > b.worth
+	elseif #a.ids ~= #b.ids then
+		return #a.ids < #b.ids
+	end
+	return idsBefore(a.ids, b.ids)
+end
+
+-- The passives of 'through' up to 'reach' points away from the roots with 'taken' added: for each its distance, the most
+-- the passives on a shortest way to it are worth together, and the one before it on that way. roots and taken are lists
+-- in a fixed order, so that the same tree gives the same ways.
+local function around(roots, taken, reach, through, gains)
+	local dist, value, from, layer = { }, { }, { }, { }
+	for _, list in ipairs({ roots, taken }) do
+		for _, node in ipairs(list) do
+			dist[node], value[node] = 0, 0
+			t_insert(layer, node)
+		end
+	end
+	local found = { }
+	for d = 1, reach do
+		local nextLayer = { }
+		for _, node in ipairs(layer) do
+			for _, other in ipairs(node.linked) do
+				if through[other] and (dist[other] == nil or dist[other] == d) then
+					local sum = value[node] + (gains[other] or 0)
+					if dist[other] == nil then
+						dist[other], value[other], from[other] = d, sum, node
+						t_insert(nextLayer, other)
+						t_insert(found, other)
+					elseif sum > value[other] or (sum == value[other] and node.id < from[other].id) then
+						value[other], from[other] = sum, node
+					end
+				end
+			end
+		end
+		layer = nextLayer
+	end
+	return found, dist, value, from
+end
+
+-- The passives on the way to target that are not taken yet, from the tree outwards, as around() found it.
+local function wayTo(target, from, taken)
+	local way = { }
+	local node = target
+	while node and not node.alloc and not taken[node] do
+		t_insert(way, 1, node)
+		node = from[node]
+	end
+	return way
+end
+
+-- A copy of a set of passives with those listed added.
+local function adding(set, nodes)
+	local copy = { }
+	for node in pairs(set) do
+		copy[node] = true
+	end
+	for _, node in ipairs(nodes) do
+		copy[node] = true
+	end
+	return copy
+end
+
+-- For each count of points the best sets of passives by what they add up to, each grown from one of fewer points by the
+-- way to a passive that gains something.
+local function searchPlans(roots, open, gains, points, breathe)
+	local beams = { [0] = { { nodes = { }, has = { }, ids = { }, value = 0 } } }
+	for u = 1, points do
+		beams[u] = { }
+	end
+	local seen = { }
+	local function offer(u, value, state, target, from)
+		local beam, width = beams[u], u == points and PLAN_CHECKED or PLAN_WIDTH
+		if #beam >= width and value < beam[#beam].value then
+			return
+		end
+		local way = wayTo(target, from, state.has)
+		local ids = { unpack(state.ids) }
+		for _, node in ipairs(way) do
+			t_insert(ids, node.id)
+		end
+		t_sort(ids)
+		local key = t_concat(ids, ",")
+		if seen[key] then
+			return
+		end
+		seen[key] = true
+		local at = #beam + 1
+		while at > 1 and (beam[at - 1].value < value or (beam[at - 1].value == value and idsBefore(ids, beam[at - 1].ids))) do
+			at = at - 1
+		end
+		if at > width then
+			return
+		end
+		local nodes, has = { unpack(state.nodes) }, { }
+		for _, node in ipairs(way) do
+			t_insert(nodes, node)
+		end
+		for _, node in ipairs(nodes) do
+			has[node] = true
+		end
+		t_insert(beam, at, { nodes = nodes, has = has, ids = ids, value = value })
+		beam[width + 1] = nil
+	end
+	for u = 0, points - 1 do
+		for _, state in ipairs(beams[u]) do
+			local found, dist, value, from = around(roots, state.nodes, points - u, open, gains)
+			for _, node in ipairs(found) do
+				if (gains[node] or 0) > 0 then
+					offer(u + dist[node], state.value + value[node], state, node, from)
+				end
+			end
+			breathe()
+		end
+	end
+	return beams
+end
+
+-- What two passives share a result by, as the Power Report does (powerCacheKey in Classes/CalcsTab.lua): the same
+-- modifiers, type and attribute, and the same radius jewels reaching them.
+local function powerKey(env, node)
+	local key = node.modKey .. "|" .. node.type .. (node.isAttribute and "|attribute" or "")
+	for index, jewel in ipairs(env.radiusJewelList) do
+		if jewel.nodes[node.id] then
+			key = key .. "|" .. index
+		end
+	end
+	return key
+end
+
+-- Run fn, which changes a copy of the tree, leaving the Tree tab's search highlight as it was: the changes reset it.
+local function keepingSearch(viewer, fn)
+	local cached = viewer.searchStrCached
+	fn()
+	viewer.searchStrCached = cached
+end
+
+-- The attribute a plan's attribute passives give: the one of Strength, Dexterity and Intelligence that gains the most
+-- for the goals; with none that gains anything, the one the build has least to spare of over its requirement. It is set
+-- on every unallocated attribute passive of the copy, whose passives take it once its paths are built again.
+local function planAttribute(viewer, copy, open, worth, base)
+	local sample
+	for node in pairs(open) do
+		if node.isAttribute and (not sample or node.id < sample.id) then
+			sample = node
+		end
+	end
+	if not sample then
+		return nil
+	end
+	local best, most = nil, 1e-7
+	for index = 1, 3 do
+		keepingSearch(viewer, function()
+			copy:SwitchAttributeNode(sample.id, index)
+			copy:BuildAllDependsAndPaths()
+		end)
+		local value = worth({ [sample] = true })
+		if value > most then
+			best, most = index, value
+		end
+	end
+	if not best then
+		local least
+		for index, attribute in ipairs({ "Str", "Dex", "Int" }) do
+			local spare = (base[attribute] or 0) - (base["Req" .. attribute] or 0)
+			if not least or spare < least then
+				best, least = index, spare
+			end
+		end
+	end
+	keepingSearch(viewer, function()
+		for id, node in pairs(copy.nodes) do
+			if node.isAttribute and not node.alloc then
+				copy:SwitchAttributeNode(id, best)
+			end
+		end
+		copy:BuildAllDependsAndPaths()
+	end)
+	return sample.dn
+end
+
+-- The order to take a plan's passives in: again and again the way to the passive of the plan that gains the most for each
+-- point on it, measured with what is taken so far; that way is one step.
+local function planSteps(roots, plan, gains, worth)
+	local taken, has, steps, sum = { }, { }, { }, 0
+	while #taken < #plan.nodes do
+		local found, _, _, from = around(roots, taken, #plan.nodes - #taken, plan.has, gains)
+		t_sort(found, byId)
+		local best
+		for _, target in ipairs(found) do
+			local way = wayTo(target, from, has)
+			local value = worth(adding(has, way))
+			local perPoint = (value - sum) / #way
+			if not best or perPoint > best.perPoint + 1e-9 or (perPoint >= best.perPoint - 1e-9 and #way < #best.way) then
+				best = { way = way, value = value, perPoint = perPoint }
+			end
+		end
+		for _, node in ipairs(best.way) do
+			t_insert(taken, node)
+			has[node] = true
+		end
+		t_insert(steps, best.way)
+		sum = best.value
+	end
+	return steps
+end
+
+-- A passive of the plan as tree_set's 'allocate' names it.
+local function planEntry(node, attribute)
+	return { node = node.id, attribute = node.isAttribute and attribute or nil }
+end
+
+-- Plan the passives on a copy of the active tree, so that the build is left as it is. calculate(override) is the
+-- program's calculator, and breathe() lets a frame pass once its time is used up, as calculate() does.
+local function planPassives(build, goals, base, options, calculate, breathe, began)
+	local points, keystones = options.points, options.keystones
+	local viewer = build.treeTab.viewer
+	local copy
+	keepingSearch(viewer, function()
+		copy = planningCopy(build, build.spec)
+	end)
+	local zero = goals.score(calculate({ spec = copy }))
+	-- What a set of passives adds to the goals
+	local function worth(set)
+		return goals.score(calculate({ spec = copy, addNodes = set })) - zero
+	end
+	local roots, open = { }, { }
+	for _, node in pairs(copy.allocNodes) do
+		-- Also from ascendancy passives: a Pathfinder's lead to other classes' starts
+		if (node.allocMode or 0) == 0 then
+			t_insert(roots, node)
+		end
+	end
+	t_sort(roots, byId)
+	for _, node in pairs(copy.nodes) do
+		if planMayTake(copy, viewer, node, keystones, options.avoid) then
+			open[node] = true
+		end
+	end
+	local attribute = planAttribute(viewer, copy, open, worth, base)
+
+	-- Every passive in reach, measured once on its own
+	local env = build.calcsTab.mainEnv
+	local reach = around(roots, { }, points, open, { })
+	t_sort(reach, byId)
+	local gains, byKey = { }, { }
+	for _, node in ipairs(reach) do
+		if node.modKey ~= "" then
+			local key = powerKey(env, node)
+			byKey[key] = byKey[key] or worth({ [node] = true })
+			gains[node] = math.abs(byKey[key]) > 1e-7 and byKey[key] or 0
+		end
+	end
+
+	local measured = { }
+	-- Search with the gains, then measure the best sets for real; returns the best plan
+	local function planRound()
+		local beams = searchPlans(roots, open, gains, points, breathe)
+		local best
+		for u = 1, points do
+			for i = 1, math.min(#beams[u], u == points and PLAN_CHECKED or 1) do
+				local state = beams[u][i]
+				local key = t_concat(state.ids, ",")
+				if not measured[key] then
+					state.worth = worth(state.has)
+					measured[key] = state
+				end
+				if not best or betterPlan(measured[key], best) then
+					best = measured[key]
+				end
+			end
+		end
+		return best
+	end
+	local best = planRound()
+	for _ = 1, PLAN_ROUNDS do
+		if not best or GetTime() - began >= PLAN_LAST_ROUND_MS then
+			break
+		end
+		-- Again with what each passive is worth beside the best plan: what it adds to it, or what it loses without it
+		local likely = { }
+		for _, node in ipairs(reach) do
+			if (gains[node] or 0) ~= 0 then
+				t_insert(likely, node)
+			end
+		end
+		t_sort(likely, function(a, b)
+			if gains[a] ~= gains[b] then
+				return gains[a] > gains[b]
+			end
+			return a.id < b.id
+		end)
+		local seen = { }
+		for i, node in ipairs(likely) do
+			if best.has[node] then
+				local rest = adding(best.has, { })
+				rest[node] = nil
+				gains[node] = best.worth - worth(rest)
+			elseif i <= PLAN_LIKELY then
+				local key = powerKey(env, node)
+				seen[key] = seen[key] or worth(adding(best.has, { node })) - best.worth
+				gains[node] = seen[key]
+			end
+		end
+		local again = planRound()
+		if not again or again.worth <= best.worth then
+			break
+		end
+		best = again
+	end
+
+	-- The plan allocated as tree_set would, in the order to take it, on one more copy: what the build is after each step
+	local steps = best and best.worth > 1e-9 and planSteps(roots, best, gains, worth) or { }
+	local grown
+	keepingSearch(viewer, function()
+		grown = planningCopy(build, build.spec)
+	end)
+	local outputs, counts, record = { }, { }, planningRecord()
+	for i, step in ipairs(steps) do
+		for _, node in ipairs(step) do
+			keepingSearch(viewer, function()
+				allocateNode(grown, viewer, planEntry(node, attribute), "", record)
+			end)
+			breathe()
+		end
+		outputs[i] = calculate({ spec = grown })
+		counts[i] = pointsUsed(build, grown, outputs[i]).passives
+	end
+	-- The steps at the end that add nothing are left off
+	while #outputs > 0 and goals.score(outputs[#outputs]) <= goals.score(outputs[#outputs - 1] or base) + 1e-9 do
+		outputs[#outputs] = nil
+	end
+
+	local list, allocate = { }, { }
+	for i, output in ipairs(outputs) do
+		local passives = { }
+		for _, node in ipairs(steps[i]) do
+			local entry = planEntry(node, attribute)
+			t_insert(allocate, entry)
+			t_insert(passives, { id = node.id, name = clean(grown.nodes[node.id].dn), type = node.type, attribute = entry.attribute })
+		end
+		local target = passives[#passives]
+		list[i] = { points = #passives, to = target.name, type = target.type, passives = T.Array(passives),
+			stats = goals.stats(output, outputs[i - 1]), total = goals.stats(output) }
+	end
+
+	local note
+	if #outputs == 0 then
+		note = s_format("No passive within %d points gains anything for these goals, so there is nothing to allocate.", points)
+	else
+		note = "The plan only adds passives (tree_node_power with filter 'allocated' shows what could be taken away). It takes no "
+			.. (keystones and "" or "keystones (ask for them with 'keystones'), ") .. "ascendancy or weapon set passives, and "
+			.. "counts nothing for a jewel you could put into a socket on the way."
+		local used = counts[#outputs]
+		if used.used > used.max then
+			note = note .. s_format(" It does not fit: with it the tree would use %d passive points of at most %d.", used.used, used.max)
+		end
+	end
+	local final = outputs[#outputs] or base
+	return {
+		points = #allocate,
+		goals = goals.describe(),
+		steps = T.Array(list),
+		stats = goals.stats(final),
+		lost = goals.lost(final),
+		allocate = T.Array(allocate),
+		note = note,
+	}
+end
+
+T.Tool {
+	name = "tree_plan",
+	title = "Plan the next passive points",
+	description = "Answers how best to spend the next passive points: plans 'points' of them for the goals and gives the order "
+		.. "to take them, as steps, each with the passive it leads to, the passives on the way, what the step adds to each goal "
+		.. "and the total, and 'allocate', ready for simulate and tree_set. Goals are the weights given, else the build's saved "
+		.. "Trader weights, else Full DPS 1 and Effective Hit Pool 0.5, and what the build has and needs is kept, as in "
+		.. "items_wishlist. A plan uses fewer points when more would gain nothing. It only adds passives (tree_node_power with "
+		.. "filter 'allocated' shows what to take away); it takes keystones only with 'keystones', no ascendancy or weapon set "
+		.. "passives, and none 'avoid' names. Attribute passives give the attribute that helps most, else the one the build has "
+		.. "least to spare of. It takes 2 to 15 seconds, a little every frame so the window keeps responding, one at a time with "
+		.. "tree_node_power, and stops if the build changes. Nothing changes until tree_set gets 'allocate'.",
+	readOnly = true,
+	idempotent = true,
+	maxBytes = PLAN_MAX_BYTES,
+	input = {
+		points = { type = "integer", minimum = 1, maximum = PLAN_MAX_POINTS, description = "How many passive points to plan for (default 10). Ask the user how many they have to spend." },
+		weights = T.WEIGHTS_INPUT,
+		keystones = { type = "boolean", description = "Whether the plan may take keystones, which change how a character plays (default false)." },
+		avoid = { type = "array", maxItems = PLAN_MAX_AVOID, items = { type = { "integer", "string" } }, description = "Passives the plan must not take, by id or exact name (tree_get, tree_search); a name several passives share means all of them." },
+	},
+	run = function(args)
+		local build = T.Build()
+		build:ProcessBuildFlag()
+		checkNothingRunning()
+		local weights = T.StatWeights(build.itemsTab.tradeQuery, args.weights)
+		local options = { points = args.points or PLAN_POINTS, keystones = args.keystones, avoid = avoidedPassives(build.spec, args.avoid) }
+		return T.Defer(function(resolve)
+			runningPower = resolve
+			local spec, revision = build.spec, build.outputRevision
+			local began, frameStart = GetTime(), nil
+			local function breathe()
+				if GetTime() - frameStart >= PLAN_FRAME_MS then
+					coroutine.yield()
+				end
+			end
+			local planner = coroutine.create(function()
+				local calcFunc, base = build.calcsTab:GetMiscCalculator()
+				local function calculate(override)
+					local output = calcFunc(override)
+					breathe()
+					return output
+				end
+				return planPassives(build, T.Goals(weights, base), base, options, calculate, breathe, began)
+			end)
+			return function()
+				if main.mode ~= "BUILD" or build.spec ~= spec or build.buildFlag or build.outputRevision ~= revision then
+					T.Fail("The build changed while the passives were planned; run it again.")
+				end
+				frameStart = GetTime()
+				local resumed, result = coroutine.resume(planner)
+				if not resumed then
+					error(result, 0)
+				end
+				if coroutine.status(planner) == "dead" then
+					T.Settle(resolve, function()
+						return result
+					end)
+				end
+			end
+		end, PLAN_TIMEOUT_SECONDS)
+	end,
+}

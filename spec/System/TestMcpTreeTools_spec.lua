@@ -201,6 +201,19 @@ describe("MCP tree tools", function()
 		end
 	end)
 
+	-- A clock that moves 60 ms on every reading, so the calculation stops after a node or two.
+	local function slowClock()
+		local realGetTime = _G.GetTime
+		local now = 0
+		finally(function()
+			_G.GetTime = realGetTime
+		end)
+		_G.GetTime = function()
+			now = now + 60
+			return now
+		end
+	end
+
 	describe("tree_get", function()
 		it("reads a new build's tree: class, version, the top bar's counter and the tree list", function()
 			local result = ok("tree_get")
@@ -1465,19 +1478,6 @@ describe("MCP tree tools", function()
 			return result, frames
 		end
 
-		-- A clock that moves 60 ms on every reading, so the calculation stops after a node or two.
-		local function slowClock()
-			local realGetTime = _G.GetTime
-			local now = 0
-			finally(function()
-				_G.GetTime = realGetTime
-			end)
-			_G.GetTime = function()
-				now = now + 60
-				return now
-			end
-		end
-
 		it("reports what each passive would give, as the Tree tab's Power Report works it out", function()
 			loadGrimPillars()
 			local result = powered({ stat = "Life", limit = 100 })
@@ -1615,6 +1615,637 @@ describe("MCP tree tools", function()
 			assert.is_true(#result.nodes > 0)
 			assert.is_nil(second[1])
 			assert.is_truthy(second[2]:find("still running", 1, true), second[2])
+		end)
+	end)
+
+	describe("tree_plan", function()
+		before_each(function()
+			registry = McpTools.New({ })
+			for _, name in ipairs({ "Goals", "Items", "Tree", "Config", "Skills", "Calcs" }) do
+				assert.is_true(registry:Load(name, function(T)
+					LoadModule("Modules/McpTools/" .. name, T)
+				end))
+			end
+		end)
+
+		-- The public build: a level 93 Blood Mage with its items and skills.
+		local function loadPublicBuild()
+			local file = assert(io.open("../spec/System/fixtures/McpTrade - Grim Pillars.xml", "r"))
+			local xml = file:read("*a")
+			file:close()
+			loadBuildFromXML(xml, "Grim Pillars")
+			build.AddStatComparesToTooltip = addStatComparesToTooltip
+			while main.popups[1] do
+				main:ClosePopup()
+			end
+			frame()
+		end
+
+		-- Call tree_plan as the client does, and let frames pass until it answers.
+		local function plan(args, beforeFrame)
+			local def = registry.tools.find("tree_plan")
+			assert.is_truthy(def, "no tool tree_plan")
+			local input = McpProtocol.Object(args or { })
+			assert.is_nil(McpProtocol.ValidateArguments(def.inputSchema, input))
+			local answer
+			registry.tools.call(def, input, function(result, message)
+				answer = { result = result, message = message }
+			end)
+			local frames = 0
+			while not answer and frames < 20000 do
+				if beforeFrame then
+					beforeFrame(frames)
+				end
+				registry:OnFrame()
+				frames = frames + 1
+			end
+			assert.is_truthy(answer, "no answer after " .. frames .. " frames")
+			return answer.result, answer.message, frames
+		end
+
+		local function planned(args, beforeFrame)
+			local result, message, frames = plan(args, beforeFrame)
+			assert.is_truthy(result, tostring(message))
+			return result, frames
+		end
+
+		-- What simulate, the other tool, says the fields are with these passives, and without them.
+		local function simulated(allocate, fields)
+			local result = ok("simulate", { allocate = allocate, fields = fields })
+			local after, before = { }, { }
+			for field, value in pairs(result.values) do
+				after[field], before[field] = value.after, value.before
+			end
+			return after, before
+		end
+
+		local function percent(before, after)
+			return round(100 * (after - before) / before, 1)
+		end
+
+		local function goalFields(result)
+			local fields = { }
+			for _, goal in ipairs(result.goals) do
+				table.insert(fields, goal.stat)
+			end
+			return fields
+		end
+
+		local function allocatedIds()
+			local found = { }
+			for id in pairs(build.spec.allocNodes) do
+				found[id] = true
+			end
+			return found
+		end
+
+		local function planIds(result)
+			local found = { }
+			for _, entry in ipairs(result.allocate) do
+				table.insert(found, entry.node)
+			end
+			table.sort(found)
+			return found
+		end
+
+		local function select(className)
+			build.spec:SelectClass(build.spec.tree.classNameMap[className])
+			frame()
+		end
+
+		it("gives numbers that simulate repeats, and a list that tree_set takes as it is", function()
+			loadPublicBuild()
+			-- Ten points when the client names none
+			local result = planned()
+			assert.are.equals(10, result.points)
+			assert.are.equals(result.points, #result.allocate)
+			local fields = goalFields(result)
+			local after, before = simulated(result.allocate, fields)
+			for _, field in ipairs(fields) do
+				assert.are.equals(percent(before[field], after[field]), result.stats[field], field)
+			end
+			local taken = { }
+			for i, step in ipairs(result.steps) do
+				for _ = 1, step.points do
+					table.insert(taken, result.allocate[#taken + 1])
+				end
+				local now = simulated(taken, fields)
+				for _, field in ipairs(fields) do
+					assert.are.equals(percent(before[field], now[field]), step.total[field], "step " .. i .. ": " .. field)
+				end
+			end
+
+			local had = allocatedIds()
+			ok("tree_set", { allocate = result.allocate })
+			local new, asked = { }, { }
+			for id in pairs(allocatedIds()) do
+				if not had[id] then
+					table.insert(new, id)
+				end
+			end
+			for _, entry in ipairs(result.allocate) do
+				table.insert(asked, entry.node)
+			end
+			table.sort(new)
+			table.sort(asked)
+			assert.are.same(asked, new)
+		end)
+
+		it("says when a plan does not fit in the passive points the tree allows", function()
+			loadPublicBuild()
+			local function over(result)
+				local points = ok("simulate", { allocate = result.allocate }).simulated.passives.points.passives
+				return points.used > points.max
+			end
+			local many, few = planned({ points = 10 }), planned({ points = 5 })
+			-- The build is six passive points short of the most it can have
+			assert.is_true(over(many))
+			assert.is_false(over(few))
+			assert.is_truthy(many.note:find("does not fit", 1, true), many.note)
+			assert.is_nil(few.note:find("does not fit", 1, true), few.note)
+		end)
+
+		it("is as good as trying every set of three passives", function()
+			select("Duelist")
+			local result = planned({ points = 3, weights = { { stat = "Life", weight = 1 }, { stat = "Mana", weight = 0.5 } } })
+
+			local start = { }
+			for _, node in pairs(build.spec.allocNodes) do
+				table.insert(start, node)
+			end
+			local function takeable(node)
+				return not node.alloc and node.type ~= "Keystone" and node.type ~= "Mastery" and node.type ~= "OnlyImage"
+					and node.type ~= "ClassStart" and node.type ~= "AscendClassStart" and not node.ascendancyName
+					and not node.isOnlyWeaponSet and not node.unlockConstraint and not node.isMultipleChoiceOption
+					and not node.isMultipleChoiceVariant
+			end
+			-- Every set of up to three, each passive next to the class start or one of the others
+			local sets, seen = { }, { }
+			local function grow(set, ids)
+				if #ids >= 3 then
+					return
+				end
+				local around = { }
+				for _, node in ipairs(start) do
+					table.insert(around, node)
+				end
+				for node in pairs(set) do
+					table.insert(around, node)
+				end
+				for _, node in ipairs(around) do
+					for _, other in ipairs(node.linked) do
+						if takeable(other) and not set[other] then
+							local grown, grownIds = { [other] = true }, { other.id }
+							for inside in pairs(set) do
+								grown[inside] = true
+							end
+							for _, id in ipairs(ids) do
+								table.insert(grownIds, id)
+							end
+							table.sort(grownIds)
+							local key = table.concat(grownIds, ",")
+							if not seen[key] then
+								seen[key] = true
+								table.insert(sets, grown)
+								grow(grown, grownIds)
+							end
+						end
+					end
+				end
+			end
+			grow({ }, { })
+			assert.is_true(#sets > 20, #sets .. " sets")
+
+			local best, base = 0
+			local function score(output)
+				return output.Life / base.Life + 0.5 * output.Mana / base.Mana
+			end
+			-- Every attribute passive giving the same attribute, for each of the three
+			for index = 1, 3 do
+				for _, node in pairs(build.spec.nodes) do
+					if node.isAttribute and not node.alloc then
+						build.spec:SwitchAttributeNode(node.id, index)
+					end
+				end
+				build.spec:BuildAllDependsAndPaths()
+				frame()
+				local calcFunc = build.calcsTab:GetMiscCalculator()
+				base = base or calcFunc({ })
+				for _, set in ipairs(sets) do
+					best = math.max(best, score(calcFunc({ addNodes = set })))
+				end
+			end
+			local after = simulated(result.allocate, { "Life", "Mana" })
+			assert.is_true(score(after) >= best - 1e-9, string.format("plan %.6f, the best set %.6f", score(after), best))
+		end)
+
+		it("finds a cluster behind two empty passives, where the best single target per point is another one", function()
+			select("Witch")
+			ok("tree_set", { allocate = { { node = 16256 } } })
+			-- 61923 and 33345 give no Mana; behind them two attribute passives and Ingenuity do
+			local CLUSTER = { 10131, 33345, 39567, 50755, 61923 }
+			local result = planned({ points = 5, weights = { { stat = "Mana", weight = 1 } } })
+			assert.are.same(CLUSTER, planIds(result))
+
+			-- The passive with the most Mana for each point on the way to it is none of them
+			for _, node in pairs(build.spec.nodes) do
+				if node.isAttribute and not node.alloc then
+					build.spec:SwitchAttributeNode(node.id, 3)
+				end
+			end
+			build.spec:BuildAllDependsAndPaths()
+			frame()
+			local calcFunc, base = build.calcsTab:GetMiscCalculator()
+			local function perPoint(node)
+				local path = { }
+				for _, pathNode in ipairs(node.path) do
+					path[pathNode] = true
+				end
+				return (calcFunc({ addNodes = path }).Mana - base.Mana) / #node.path
+			end
+			local best, bestRatio
+			for _, node in pairs(build.spec.nodes) do
+				if not node.alloc and node.path and #node.path > 0 and #node.path <= 5 and not node.ascendancyName
+					and node.type ~= "OnlyImage" then
+					local ratio = perPoint(node)
+					if not best or ratio > bestRatio or (ratio == bestRatio and node.id < best.id) then
+						best, bestRatio = node, ratio
+					end
+				end
+			end
+			assert.is_false(contains(CLUSTER, best.id), best.dn)
+			for _, id in ipairs({ 10131, 39567, 50755 }) do
+				assert.is_true(perPoint(build.spec.nodes[id]) < bestRatio, "passive " .. id)
+			end
+		end)
+
+		it("gives steps that each build on what is allocated by then and add up to the whole", function()
+			loadPublicBuild()
+			local result = planned({ points = 12 })
+			assert.is_true(#result.steps > 1, #result.steps .. " steps")
+			local allocated = { }
+			for id, node in pairs(build.spec.allocNodes) do
+				allocated[id] = (node.allocMode or 0) == 0 or nil
+			end
+			local points, at, total = 0, 0, { }
+			for _, step in ipairs(result.steps) do
+				assert.are.equals(step.points, #step.passives)
+				points = points + step.points
+				for _, passive in ipairs(step.passives) do
+					at = at + 1
+					assert.are.equals(passive.id, result.allocate[at].node)
+					assert.are.equals(passive.attribute, result.allocate[at].attribute)
+					local linked = false
+					for _, other in ipairs(build.spec.nodes[passive.id].linked) do
+						linked = linked or allocated[other.id] == true
+					end
+					assert.is_true(linked, passive.name .. " is not next to what is allocated by then")
+					allocated[passive.id] = true
+				end
+				local target = step.passives[#step.passives]
+				assert.are.same({ target.name, target.type }, { step.to, step.type })
+				for stat, change in pairs(step.stats) do
+					total[stat] = (total[stat] or 0) + change
+					assert.is_true(math.abs(total[stat] - step.total[stat]) < 0.11 * #result.steps, stat .. " " .. total[stat])
+				end
+			end
+			assert.are.equals(points, result.points)
+			assert.are.equals(at, #result.allocate)
+			assert.are.same(result.steps[#result.steps].total, result.stats)
+		end)
+
+		it("searches again with what each passive is worth beside the first plan, for many points", function()
+			loadPublicBuild()
+			-- The first search's best plan of 40 points gains 108% Combined DPS
+			local result = planned({ points = 40 })
+			assert.is_true(result.stats.CombinedDPS > 115, "CombinedDPS " .. result.stats.CombinedDPS)
+		end)
+
+		it("starts no new round when the time runs out, and gives the best plan it has", function()
+			loadPublicBuild()
+			slowClock()
+			-- Only the plan's own time runs, not the time limit of the call
+			registry.deps.clock = function()
+				return 0
+			end
+			local result = planned({ points = 40 })
+			assert.is_true(result.stats.CombinedDPS > 100 and result.stats.CombinedDPS < 115, "CombinedDPS " .. result.stats.CombinedDPS)
+		end)
+
+		it("takes first the way that gains the most for each point on it", function()
+			loadPublicBuild()
+			local result = planned({ points = 10, weights = { { stat = "CombinedDPS", weight = 1 } } })
+			local left = { }
+			for _, entry in ipairs(result.allocate) do
+				left[build.spec.nodes[entry.node]] = true
+				if entry.attribute then
+					build.spec:SwitchAttributeNode(entry.node, ({ Strength = 1, Dexterity = 2, Intelligence = 3 })[entry.attribute])
+				end
+			end
+			build.spec:BuildAllDependsAndPaths()
+			frame()
+			local calcFunc = build.calcsTab:GetMiscCalculator()
+			local taken = { }
+			local function dps(more)
+				local nodes = { }
+				for _, set in ipairs({ taken, more }) do
+					for _, node in ipairs(set) do
+						nodes[node] = true
+					end
+				end
+				return calcFunc({ addNodes = nodes }).CombinedDPS
+			end
+			local at = 0
+			for _, step in ipairs(result.steps) do
+				local way = { }
+				for _ = 1, step.points do
+					at = at + 1
+					table.insert(way, build.spec.nodes[result.allocate[at].node])
+				end
+				local now = dps({ })
+				local perPoint = (dps(way) - now) / #way
+				-- The shortest way to each passive the plan still holds, through those it holds
+				local ways, layer = { }, { }
+				for _, node in pairs(build.spec.allocNodes) do
+					table.insert(layer, node)
+				end
+				for _, node in ipairs(taken) do
+					table.insert(layer, node)
+				end
+				while layer[1] do
+					local nextLayer = { }
+					for _, node in ipairs(layer) do
+						for _, other in ipairs(node.linked) do
+							if left[other] and not ways[other] then
+								ways[other] = { unpack(ways[node] or { }) }
+								table.insert(ways[other], other)
+								table.insert(nextLayer, other)
+							end
+						end
+					end
+					layer = nextLayer
+				end
+				for node, other in pairs(ways) do
+					assert.is_true((dps(other) - now) / #other <= perPoint + 1e-6 * now,
+						node.dn .. " gains more for each point than " .. step.to)
+				end
+				for _, node in ipairs(way) do
+					table.insert(taken, node)
+					left[node] = nil
+				end
+			end
+			assert.are.equals(#result.allocate, at)
+		end)
+
+		it("leaves off the passives that would add nothing beside the rest of the plan", function()
+			loadPublicBuild()
+			-- Two passives give Arcane Surge on a critical hit, and the second adds nothing beside the first
+			local result = planned({ points = 12, weights = { { stat = "ManaRegen", weight = 1 } } })
+			assert.is_true(result.points < 12, "points " .. result.points)
+			for _, step in ipairs(result.steps) do
+				assert.is_true(step.stats.ManaRegen > 0, step.to .. " adds nothing")
+			end
+		end)
+
+		it("gives the same answer twice, also after the build was saved and opened again", function()
+			loadPublicBuild()
+			local first = planned({ points = 8 })
+			assert.are.same(first, planned({ points = 8 }))
+			loadBuildFromXML(build:SaveDB("code"), "Again")
+			build.AddStatComparesToTooltip = addStatComparesToTooltip
+			frame()
+			assert.are.same(first, planned({ points = 8 }))
+		end)
+
+		it("changes nothing in the build or the window, and answers while the user has a dialog open", function()
+			loadPublicBuild()
+			markSaved()
+			local viewer, spec = build.treeTab.viewer, build.spec
+			viewer.searchStrCached = "something"
+			local node = spec.nodes[535]
+			node.power.singleStat = 12345
+			local xml = build:SaveDB("code")
+			local revision, undo, redo = build.outputRevision, #spec.undo, #spec.redo
+			main:OpenMessagePopup("Title", "A dialog the user has open")
+			planned({ points = 5 })
+			assert.is_truthy(main.popups[1])
+			assert.are.equals(xml, build:SaveDB("code"))
+			assert.is_false(build.modFlag)
+			assert.are.equals(revision, build.outputRevision)
+			assert.are.same({ undo, redo }, { #spec.undo, #spec.redo })
+			assert.are.equals("something", viewer.searchStrCached)
+			assert.are.equals(12345, node.power.singleStat)
+		end)
+
+		it("works a little every frame, one at a time, and stops when the build changes", function()
+			loadPublicBuild()
+			slowClock()
+			-- Allocating a passive takes as long as many calculations, so a frame has one of them at most
+			local class, inFrame, most = common.classes.PassiveSpec, 0, 0
+			local allocNode = class.AllocNode
+			class.AllocNode = function(...)
+				inFrame = inFrame + 1
+				most = math.max(most, inFrame)
+				return allocNode(...)
+			end
+			local refused
+			local result, frames = planned({ points = 4 }, function(frame)
+				inFrame = 0
+				if frame == 0 then
+					refused = { { call("tree_plan", { }) }, { call("tree_node_power", { stat = "Life" }) } }
+				end
+			end)
+			class.AllocNode = allocNode
+			assert.is_true(frames > 3, "answered in " .. frames .. " frames")
+			assert.are.equals(1, most)
+			assert.is_true(#result.steps > 0)
+			for _, answer in ipairs(refused) do
+				assert.is_nil(answer[1])
+				assert.is_truthy(answer[2]:find("still running", 1, true), answer[2])
+			end
+			local stopped, message = plan({ points = 4 }, function(frame)
+				if frame == 2 then
+					build.buildFlag = true
+				end
+			end)
+			assert.is_nil(stopped)
+			assert.is_truthy(message:find("changed", 1, true), message)
+		end)
+
+		it("takes a keystone only when asked, and never a passive it was told to avoid", function()
+			select("Witch")
+			-- Mind Over Matter's one neighbour
+			ok("tree_set", { allocate = { { node = 31238, attribute = "Strength" } } })
+			local MIND_OVER_MATTER = 45918
+			local goals = { { stat = "TotalEHP", weight = 1 } }
+			local without = planned({ points = 4, weights = goals })
+			assert.is_true(without.points > 0)
+			for _, id in ipairs(planIds(without)) do
+				assert.are_not.equal("Keystone", build.spec.nodes[id].type)
+			end
+			local with = planned({ points = 1, weights = goals, keystones = true })
+			assert.are.same({ MIND_OVER_MATTER }, planIds(with))
+			for _, avoid in ipairs({ MIND_OVER_MATTER, "mind over matter" }) do
+				local result = planned({ points = 1, weights = goals, keystones = true, avoid = { avoid } })
+				assert.is_false(contains(planIds(result), MIND_OVER_MATTER), tostring(avoid))
+			end
+
+			-- A name several passives share means all of them
+			loadPublicBuild()
+			local shares = { }
+			for _, node in pairs(build.spec.nodes) do
+				shares[node.dn or ""] = (shares[node.dn or ""] or 0) + 1
+			end
+			local name
+			for _, entry in ipairs(planned({ points = 10 }).allocate) do
+				local node = build.spec.nodes[entry.node]
+				if not name and not node.isAttribute and shares[node.dn] > 1 then
+					name = node.dn
+				end
+			end
+			assert.is_truthy(name, "the plan takes no passive whose name is shared")
+			for _, id in ipairs(planIds(planned({ points = 10, avoid = { name } }))) do
+				assert.are_not.equal(name, build.spec.nodes[id].dn)
+			end
+
+			local refused = fails("tree_plan", { avoid = { "No Such Passive" } })
+			local treeSet = fails("tree_set", { allocate = { { node = "No Such Passive" } } })
+			assert.are.equals((treeSet:gsub("^allocate%[0%]: ", "avoid[0]: ")), refused)
+		end)
+
+		it("gives the attribute passives the attribute that helps, else the one the build is shortest of", function()
+			loadPublicBuild()
+			local output, least, spare = build.calcsTab.mainOutput, nil, nil
+			for _, attribute in ipairs({ { "Str", "Strength" }, { "Dex", "Dexterity" }, { "Int", "Intelligence" } }) do
+				local over = output[attribute[1]] - (output["Req" .. attribute[1]] or 0)
+				if not spare or over < spare then
+					least, spare = attribute[2], over
+				end
+			end
+			assert.are.equals("Dexterity", least)
+			-- Crit Chance is nothing an attribute gives
+			for stat, attribute in pairs({ Life = "Strength", Mana = "Intelligence", CritChance = least }) do
+				local result = planned({ points = 10, weights = { { stat = stat, weight = 1 } } })
+				local found = 0
+				for _, step in ipairs(result.steps) do
+					for _, passive in ipairs(step.passives) do
+						if build.spec.tree.nodes[passive.id].isAttribute then
+							found = found + 1
+							assert.are.equals(attribute, passive.attribute, stat)
+							assert.are.equals(attribute, passive.name, stat)
+						else
+							assert.is_nil(passive.attribute)
+						end
+					end
+				end
+				assert.is_true(found > 0, stat .. ": no attribute passive in the plan")
+			end
+		end)
+
+		it("starts no path from weapon set passives and takes no socket or keystone beside them", function()
+			select("Witch")
+			-- A weapon set path one point short of a Mana notable, which the main tree reaches another way
+			ok("tree_set", { allocate = { { node = 60685, weaponSet = 1, attribute = "Strength" } } })
+			local result = planned({ points = 10, weights = { { stat = "Mana", weight = 1 } }, keystones = true })
+			assert.is_true(result.points > 0)
+			local main = { }
+			for id, node in pairs(build.spec.allocNodes) do
+				main[id] = (node.allocMode or 0) == 0 or nil
+			end
+			for _, entry in ipairs(result.allocate) do
+				local node = build.spec.nodes[entry.node]
+				local linked, beside = false, false
+				for _, other in ipairs(node.linked) do
+					linked = linked or main[other.id] == true
+					beside = beside or (other.alloc and (other.allocMode or 0) > 0)
+				end
+				assert.is_true(linked, node.dn .. " is not on a path from the main tree")
+				assert.is_false((node.type == "Socket" or node.type == "Keystone") and beside, node.dn)
+				main[node.id] = true
+			end
+			local had = allocatedIds()
+			ok("tree_set", { allocate = result.allocate })
+			local new = { }
+			for id in pairs(allocatedIds()) do
+				if not had[id] then
+					table.insert(new, id)
+				end
+			end
+			table.sort(new)
+			assert.are.same(planIds(result), new)
+		end)
+
+		it("takes no jewel socket beside weapon set passives, as tree_set would not", function()
+			select("Warrior")
+			ok("tree_set", { allocate = { { node = 7062 } } })
+			equip("Rarity: NORMAL\nMakeshift Crossbow", "Weapon 1")
+			local crit = { { stat = "CritMultiplier", weight = 1 } }
+			-- Through the socket two points reach a crossbow's critical damage, which no two points reach otherwise
+			assert.are.same({ 31763, 54127 }, planIds(planned({ points = 2, weights = crit })))
+			ok("tree_set", { allocate = { { node = 30082, weaponSet = 1 } } })
+			local beside = planned({ points = 2, weights = crit })
+			assert.are.equals(0, beside.points)
+			assert.is_truthy(beside.note:find("No passive", 1, true), beside.note)
+		end)
+
+		local function selectAscendancy(name)
+			local spec = build.spec
+			for classId, class in pairs(spec.tree.classes) do
+				for ascendClassId, ascendancy in pairs(class.classes) do
+					if ascendancy.name == name then
+						spec:SelectClass(classId)
+						spec:SelectAscendClass(ascendClassId)
+					end
+				end
+			end
+			frame()
+		end
+
+		it("goes on from an ascendancy passive that leads back to the main tree", function()
+			selectAscendancy("Pathfinder")
+			-- Path of the Warrior: "Can Allocate Passive Skills from the Warrior's starting point", where one adds Melee Damage
+			ok("tree_set", { allocate = { { node = 57253 } } })
+			assert.are.same({ 3936 }, planIds(planned({ points = 1, weights = { { stat = "CombinedDPS", weight = 1 } } })))
+		end)
+
+		it("takes the passives an ascendancy has unlocked, and none while they are locked", function()
+			selectAscendancy("Oracle")
+			local speed = { { stat = "EffectiveMovementSpeedMod", weight = 1 } }
+			-- The nearest movement speed is on The Unseen Path, which the Oracle's own passive 5571 unlocks
+			assert.are.equals(0, planned({ points = 8, weights = speed }).points)
+			ok("tree_set", { allocate = { { node = 5571 } } })
+			local result = planned({ points = 8, weights = speed })
+			assert.are.equals(8, result.points)
+			assert.is_true(contains(planIds(result), 60014))
+		end)
+
+		it("says so when no passive in reach helps, and spends no more points than help", function()
+			select("Witch")
+			local none = planned({ points = 10, weights = { { stat = "EffectiveLootRarityMod", weight = 1 } } })
+			assert.are.equals(0, none.points)
+			assert.are.equals(0, #none.steps)
+			assert.are.equals(0, #none.allocate)
+			assert.is_truthy(none.note:find("No passive", 1, true), none.note)
+			-- The only passive within 18 points that raises the Light Radius is 15 away
+			local some = planned({ points = 18, weights = { { stat = "LightRadiusMod", weight = 1 } } })
+			assert.are.equals(15, some.points)
+			assert.are.equals(15, #some.allocate)
+		end)
+
+		it("values each passive with the radius jewel that reaches it", function()
+			select("Warrior")
+			-- Two passives with the same modifiers, one point from the tree; the socket's small radius reaches one of them,
+			-- which has the higher id, so that sharing a result by modifiers alone would leave it out
+			local SOCKET, INSIDE, OUTSIDE = 36044, 61318, 24009
+			ok("tree_set", { allocate = { { node = SOCKET } } })
+			equip("Rarity: RARE\nTest Glyph\nTime-Lost Sapphire\nRadius: Small\n"
+				.. "Small Passive Skills in Radius also grant 10% increased Rarity of Items found", "Jewel " .. SOCKET)
+			assert.are.equals(build.spec.nodes[INSIDE].modKey, build.spec.nodes[OUTSIDE].modKey)
+			assert.are.same({ 1, 1 }, { #build.spec.nodes[INSIDE].path, #build.spec.nodes[OUTSIDE].path })
+			local result = planned({ points = 1, weights = { { stat = "EffectiveLootRarityMod", weight = 1 } } })
+			assert.are.same({ INSIDE }, planIds(result))
+			local after, before = simulated(result.allocate, { "EffectiveLootRarityMod" })
+			assert.is_true(after.EffectiveLootRarityMod > before.EffectiveLootRarityMod)
 		end)
 	end)
 end)

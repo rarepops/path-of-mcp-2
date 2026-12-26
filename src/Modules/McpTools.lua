@@ -81,6 +81,7 @@ local INSTRUCTIONS = t_concat({
 	"For skills and gems, read the Skills tab with skills_get first; skills_rank_supports answers after a few seconds, while the window keeps working.",
 	"For items, item sets and weapon sets, read the Items tab with items_get first; items_db_search finds uniques and rare templates, and sorting it by a stat answers after a few seconds, while the window keeps working.",
 	"For the passive tree (weapon set passives, attribute nodes, quest rewards and other passives with choices, the tree list), read it with tree_get first and find passives with tree_search; tree_node_power answers after some seconds, while the window keeps working.",
+	"For the best way to spend passive points use tree_plan (before tree_node_power).",
 	"To compare the open build with another (a guide, a saved build, a copy of itself), add it with compare_set and read the differences with compare_get.",
 	"import_character imports the user's own characters once they signed in on the Import/Export tab; only the user can sign in.",
 	"To see what an item, a rune, flasks or charms, passives, gems or Configuration options would change before changing anything, use simulate; to see how a number is made, read the Calcs tab with calcs_breakdown and break a cell down with its 'stat'.",
@@ -193,9 +194,9 @@ local PROMPTS = {
 				"3. Read the build with tree_get, items_get and skills_get, and build_notes for the author's own notes.",
 				"4. Report its strengths and weaknesses, and every warning Path of Building shows. To explain where a number "
 					.. "comes from, read it with calcs_breakdown.",
-				"5. Look for the changes that would help most: tree_node_power for passives, skills_rank_supports for gems, "
-					.. "items_db_search for uniques. Measure every change with simulate before recommending it, and quote the "
-					.. "numbers it returns; never estimate them.",
+				"5. Look for the changes that would help most: tree_plan for the next passive points, tree_node_power for "
+					.. "single passives, skills_rank_supports for gems, items_db_search for uniques. Measure every change with "
+					.. "simulate before recommending it, and quote the numbers it returns; never estimate them.",
 				"6. Do not change the build unless the user asks. If they do, say what changed; nothing is saved until build_save.",
 				"",
 				LANGUAGE,

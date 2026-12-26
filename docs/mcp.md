@@ -172,6 +172,7 @@ requests, so you can see what a client did.
 | `tree_search` | The Tree tab's search, without touching its search box: each passive's stats, whether it is allocated and in which weapon set, the points needed to reach it, the attributes an attribute node offers, the choices a passive with choices offers and the one made |
 | `tree_set` | Allocate and remove passives as clicks do, in the main tree or a weapon set, with the attribute of attribute nodes and the choice of passives with choices; change an allocated attribute node's attribute or a passive's choice; switch, create, copy, rename, delete and convert trees; every change is checked before any is made |
 | `tree_node_power` | The Tree tab's Power Report for a stat: what each passive would give, or what removing it would cost, per point and with the points needed (spread over frames so the window keeps responding) |
+| `tree_plan` | The best way to spend the next passive points on the goals (the Trader's stat weights): the passives in the order to take them, in steps with what each adds, ready for `simulate` and `tree_set`; nothing changes |
 | `compare_get` | The Compare tab: the builds compared with the open one, their sets and main skill, and the Summary's stats; on request the tree, items (one slot's mod lines marked as the expanded view marks them), skills, calcs and configuration as the tab compares them |
 | `compare_set` | Add a build to compare (a code, a link, a saved build or a copy of the open build), remove one, pick the one shown and its tree, item, skill and configuration sets and main skill |
 | `compare_copy` | Copy a compared build's tree, one of its items (or equip it) or its configuration into the open build, as the tab's buttons do |
@@ -450,6 +451,16 @@ Tree tab, one at a time, as clicks; as in the window, tree list changes have no 
   passives, so the Tree tab's own node power and heat map are left as they are. It calculates the build once per passive,
   a little every frame: 7 to 18 seconds of calculation for the whole tree on real builds, longer in the window, less with
   `maxDepth`. One runs at a time; if the build changes meanwhile, it stops and says to run it again.
+- `tree_plan` plans on a copy of the active tree, so the build is left as it is. It measures every passive in reach once
+  with Path of Building's calculator, searches the sets of passives with those numbers, measures the best ones for real,
+  and searches again with what each passive is worth beside the best plan; then it puts the plan in the order to take it
+  and works it out as `tree_set` would allocate it. Attribute passives take the attribute that helps the goals most, else
+  the one with the least to spare over its requirement. It takes keystones only with `keystones`, no ascendancy or weapon
+  set passives, none that are locked or have choices, and none that `avoid` names. It works a little every frame: 4 to 10
+  seconds of calculation for 10 to 20 points on real builds, 15 for 40 (the most `points` takes), longer in the window.
+  One runs at a time, `tree_node_power` included; if the build changes meanwhile, it stops. Up to 30 points nothing better
+  was found by taking any branch of a plan away and spending its points again; with more, a plan can miss a somewhat
+  better way to a far group of passives.
 - `tree_get` lists the passives items grant (an amulet's anoint, other "Allocates" lines) as the calculation adds them to
   the tree, with the item and slot granting each, and whether the passive is also allocated; an item in the weapon set
   Path of Building does not calculate with grants nothing.
