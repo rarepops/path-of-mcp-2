@@ -424,6 +424,11 @@ function Registry:Helpers()
 	function T.EncodedSize(value)
 		return #McpProtocol.Encode(value)
 	end
+	--- Whether two values are the same, tables by what they hold; both ways round, since
+	--- tableDeepEquals does not see a key only the second table has.
+	function T.Same(a, b)
+		return a == b or (type(a) == "table" and type(b) == "table" and tableDeepEquals(a, b) and tableDeepEquals(b, a))
+	end
 	--- The text Path of Building writes into a tooltip, as lines: fill(tooltip) writes it.
 	T.TooltipLines = tooltipLines
 	--- The side bar stats that differ from base to output, as Path of Building's comparison tooltips word them.

@@ -251,8 +251,8 @@ describe("MCP skills tools", function()
 			assert.are.equals(10, added.gemList[1].quality)
 			assert.are.equals("Magnified Area I", added.gemList[2].nameSpec)
 			assert.is_true(build:HasUnsavedChanges())
-			assert.are.equals("Boss", result.groups[1].label)
-			assert.are.equals("Fireball", result.groups[1].gems[1].name)
+			assert.are.equals("Boss", result.changedGroups[1].label)
+			assert.are.equals("Fireball", result.changedGroups[1].gems[1].name)
 			assert.is_table(result.statChanges)
 		end)
 
@@ -421,6 +421,45 @@ describe("MCP skills tools", function()
 			} }))
 			assert.are.same({ "Fireball" }, result.warnings.tooManySupports)
 		end)
+
+		local function keys(result)
+			local names = { }
+			for key in pairs(result) do
+				table.insert(names, key)
+			end
+			table.sort(names)
+			return names
+		end
+
+		it("answers with only the group that changed, whole", function()
+			paste("Fireball 20/0  1")
+			paste("Spark 20/0  1")
+			local result = ok("skills_set", change({ action = "add_gem", group = 2, name = "Magnified Area I" }))
+			assert.are.same({ "changedGroups", "skillSet", "statChanges" }, keys(result))
+			assert.are.same({ ok("skills_get").groups[2] }, result.changedGroups)
+			assert.are.equals("Magnified Area I", result.changedGroups[1].gems[2].name)
+		end)
+
+		it("gives a group that only moved by its new position and label", function()
+			paste("Fireball 20/0  1")
+			paste("Spark 20/0  1")
+			paste("Arc 20/0  1")
+			local result = ok("skills_set", change({ action = "delete", group = 1 }))
+			assert.are.same({ { index = 1, label = "Spark" }, { index = 2, label = "Arc" } }, result.changedGroups)
+			assert.are.same({ "Fireball" }, result.deletedGroups)
+			ok("skills_set", change({ action = "delete", group = 1 }))
+			-- Without the last group nothing is left to list but its deletion
+			result = ok("skills_set", change({ action = "delete", group = 1 }))
+			assert.are.same({ }, result.changedGroups)
+			assert.are.same({ "Arc" }, result.deletedGroups)
+			assert.is_nil(result.mainSkill)
+		end)
+
+		it("says so with an empty list when no group changed", function()
+			paste("Fireball 20/0  1")
+			local result = ok("skills_set", change({ action = "edit", group = 1, groupEnabled = true }))
+			assert.are.equals("[]", McpProtocol.Encode(result.changedGroups))
+		end)
 	end)
 
 	describe("skills_set, main skill", function()
@@ -444,7 +483,10 @@ describe("MCP skills tools", function()
 			local result = ok("skills_set", mainSkill({ group = "skeletal sniper" }))
 			assert.are.equals(2, build.mainSocketGroup)
 			assert.are.equals(2, result.mainSkill.group)
+			-- Which group is the main one is not a change to the groups
+			assert.are.same({ }, result.changedGroups)
 			assert.is_true(build:HasUnsavedChanges())
+			assert.are.same(result.mainSkill, ok("skills_set", mainSkill({ group = 2 })).mainSkill)
 		end)
 
 		it("picks the stat set and the active skill as their lists do", function()
@@ -526,6 +568,7 @@ describe("MCP skills tools", function()
 			assert.are.equals(bossing.id, tab.activeSkillSetId)
 			assert.is_true(build:HasUnsavedChanges())
 			assert.are.same({ id = bossing.id, title = "Bossing" }, result.skillSet)
+			assert.are.same({ { id = 1, title = "Default", active = false }, { id = bossing.id, title = "Bossing", active = true } }, result.skillSets)
 			assert.is_truthy(result.setChange:find("Bossing", 1, true))
 			ok("skills_set", withSet({ action = "switch", target = 1 }))
 			markSaved()
@@ -546,8 +589,11 @@ describe("MCP skills tools", function()
 
 		it("copies a set with its groups, renames and deletes sets, but never the last", function()
 			paste("Fireball 20/0  1")
-			local copy = ok("skills_set", withSet({ action = "copy", name = "Mapping" })).skillSet
-			assert.are.equals("Mapping", copy.title)
+			local copy = ok("skills_set", withSet({ action = "copy", name = "Mapping" }))
+			assert.are.equals("Mapping", copy.skillSet.title)
+			-- The copy's groups are those of the set it was made from
+			assert.are.same({ }, copy.changedGroups)
+			assert.is_nil(copy.deletedGroups)
 			assert.are.equals("Fireball", build.skillsTab.socketGroupList[1].gemList[1].nameSpec)
 			-- Without a name: the tab's own title for a copy
 			assert.are.equals("Mapping (Copy)", ok("skills_set", withSet({ action = "copy" })).skillSet.title)

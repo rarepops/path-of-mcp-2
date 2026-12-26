@@ -255,6 +255,9 @@ changes made by hand; the main skill, as in the side bar, has no undo.
 - The set action and every group and gem change are checked before any is made. The main skill choices follow each other
   (each list depends on the ones above it), so they are made one by one and put back if one is not offered. In a call that
   also changes skill sets or groups, only the main group can be chosen, by its position.
+- `skills_set` answers with what changed, not with the whole tab: each new or changed group whole, one that only moved by
+  its new position and label, the labels of deleted ones, the main skill when it was chosen or changed, and the side bar
+  stats that moved. `skills_get` reads the rest. Measured on the Grim Pillars build: 0.3 to 0.9 KB, the whole tab 4.6 KB.
 - `skills_rank_supports` calculates the build once per candidate (100 to 300 of them), a few per frame, so the window keeps
   responding; it takes a few seconds. If the build changes meanwhile, it stops and says to run it again. It leaves the
   build as it was.
@@ -313,6 +316,10 @@ Items tab, one at a time, as changes made by hand.
   the active set, the weapon set or the items before them leaves them to a second call. Path of Building calculates with
   the main skill's weapon set: switching Weapon Set I, II or III moves the stats when the main skill is in that set too.
   Weapon Set III, its button and its slots are there only when the build has "Gain an additional Weapon Set".
+- `items_set` answers with what changed, not with the whole tab: each slot that holds something else or is in another state
+  (a new or edited item whole, one the build had before by id and name, a slot left empty as such), the new and edited
+  items in no slot, and the side bar stats that moved. `items_get` reads the rest. Measured on the Grim Pillars build:
+  0.7 KB for one item, the whole tab 8.3 KB.
 - An item's tooltip (`items_get` `tooltip`) is Path of Building's own, with the stat differences on even when the window has
   them off, and each comparison it makes (one full calculation per slot, at most about 0.1 s on real builds); the build is
   left as it was. The skill an item grants has no tooltip of its own there, as without Shift.

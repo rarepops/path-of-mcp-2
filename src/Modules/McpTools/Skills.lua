@@ -240,7 +240,7 @@ local function findGroup(tab, ref)
 	return T.FindEntry(entries, ref, "skill group", "position")
 end
 
--- The Skills tab as skills_get and skills_set report it.
+-- The Skills tab as skills_get reports it.
 local function skillsState(build)
 	local tab = build.skillsTab
 	local groups = { }
@@ -253,6 +253,47 @@ local function skillsState(build)
 		mainSkill = mainSkill(build),
 		groups = T.Array(groups),
 		warnings = skillWarnings(build),
+	}
+end
+
+-- A group's entry in skillsState without its position and whether it is the main one, which the main skill says.
+local function groupItself(entry)
+	local group = copyTable(entry, true)
+	group.index, group.main, group.forcedActive = nil, nil, nil
+	return group
+end
+
+-- What changed in the Skills tab since a state (skillsState) with these groups, for skills_set: each group that is new or
+-- changed, whole; one that only moved, by position and label; the ones deleted, by label. Groups are told apart as the
+-- tab's own tables; in another skill set all of them are others, so they are compared by position.
+-- Repeating the whole tab made every change cost about 2,500 tokens.
+local function skillsDifference(build, before, groupsBefore, otherSet)
+	local after = skillsState(build)
+	local changed, deleted, entryBefore, stays = { }, { }, { }, { }
+	for index, group in ipairs(groupsBefore) do
+		entryBefore[group] = before.groups[index]
+	end
+	for index, group in ipairs(build.skillsTab.socketGroupList) do
+		local entry, was = after.groups[index], entryBefore[group] or (otherSet and before.groups[index])
+		stays[group] = true
+		if not was or not T.Same(groupItself(was), groupItself(entry)) then
+			t_insert(changed, entry)
+		elseif was.index ~= index then
+			t_insert(changed, { index = index, label = entry.label })
+		end
+	end
+	for index, group in ipairs(groupsBefore) do
+		if not otherSet and not stays[group] then
+			t_insert(deleted, before.groups[index].label)
+		end
+	end
+	return {
+		skillSet = after.skillSet,
+		skillSets = not T.Same(before.skillSets, after.skillSets) and after.skillSets or nil,
+		mainSkill = not T.Same(before.mainSkill, after.mainSkill) and after.mainSkill or nil,
+		changedGroups = T.Array(changed),
+		deletedGroups = deleted[1] and T.Array(deleted) or nil,
+		warnings = after.warnings,
 	}
 end
 
@@ -979,8 +1020,8 @@ local MAIN_SKILL_INPUT = {
 	additionalProperties = false,
 }
 
--- Measured on 8 real builds through skills_get, which returns the same Skills tab: 2.5 to 8.4 KB, so
--- the default size limit holds with the side bar stats that moved.
+-- At most the whole Skills tab, as skills_get returns it (2.5 to 8.4 KB on 8 real builds), when a call makes another skill
+-- set active, so the default size limit holds with the side bar stats that moved.
 T.Tool {
 	name = "skills_set",
 	title = "Change skill sets, groups, gems and the main skill",
@@ -1005,8 +1046,10 @@ T.Tool {
 		.. "as the side bar's lists do (group, active skill, stat set, part, stages, mines, minion, minion skill and its stat "
 		.. "set; each by position or the label shown, as skills_get lists the choices), after the group changes; a choice the "
 		.. "side bar does not offer (or two with the same label) refuses it, and the earlier main skill choices are put back. In a "
-		.. "call that changes groups, only the main group can be chosen, by its position; the same in a call with a set action. The result is the Skills tab as skills_get reads it, with the side bar stats "
-		.. "that moved.",
+		.. "call that changes groups, only the main group can be chosen, by its position; the same in a call with a set action. The "
+		.. "result says only what changed, and skills_get reads the rest: 'changedGroups' has each new or changed group whole, as "
+		.. "skills_get gives it, and one that only moved by position and label; 'deletedGroups' the labels of those gone; the main "
+		.. "skill when it was chosen or changed; and the side bar stats that moved.",
 	destructive = true,
 	modifies = true,
 	usesDialog = true,
@@ -1037,6 +1080,7 @@ T.Tool {
 				T.Fail("In a call that changes skill sets or groups, give the main group by its position ('mainSkill.group').")
 			end
 		end
+		local before, groupsBefore, setBefore = skillsState(build), copyTable(tab.socketGroupList, true), tab.activeSkillSetId
 		-- Everything is checked before anything changes: the set action, then the group changes against
 		-- the groups of the set it leaves active, then the main group.
 		local setPlan = args.set and planSkillSetAction(tab, args.set)
@@ -1063,7 +1107,10 @@ T.Tool {
 			ctx:Changed()
 		end
 		build:ProcessBuildFlag()
-		local result = skillsState(build)
+		local result = skillsDifference(build, before, groupsBefore, tab.activeSkillSetId ~= setBefore)
+		if mainRequest then
+			result.mainSkill = mainSkill(build)
+		end
 		result.setChange = setChange or nil
 		local notes = weaponSetNotes(tab, steps)
 		result.note = notes[1] and t_concat(notes, " ") or nil

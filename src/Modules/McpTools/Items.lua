@@ -204,8 +204,8 @@ local function findItem(items, order, ref, prefix)
 	return items[id], id
 end
 
--- The Items tab as items_get reports it.
-local function itemsState(build, args)
+-- The Items tab as items_get reports it, with all the build's other items (items_get pages them).
+local function itemsState(build)
 	local tab = build.itemsTab
 	-- What every frame does before drawing the tab: tree sockets follow the allocated passives.
 	tab:UpdateSockets()
@@ -239,7 +239,6 @@ local function itemsState(build, args)
 			t_insert(others, described)
 		end
 	end
-	local otherItems, otherItemsPage = T.Page(others, args, OTHER_ITEMS_PAGE, OTHER_ITEMS_MAX)
 	return {
 		itemSet = { id = tab.activeItemSetId, title = setTitle(tab.activeItemSet) },
 		itemSets = itemSets(tab),
@@ -249,8 +248,75 @@ local function itemsState(build, args)
 		otherWeaponSetEmptySlots = T.Array(otherSetEmpty),
 		charmLimit = limit,
 		characterRunes = characterRunes(tab),
-		otherItems = otherItems,
-		otherItemsPage = otherItemsPage,
+		otherItems = others,
+	}
+end
+
+-- What an item's entry in itemsState says about its place; the rest describes the item itself.
+local PLACE_FIELDS = { slot = true, label = true, active = true, charmNotCounted = true, otherWeaponSet = true, hidden = true, note = true, usedIn = true }
+
+-- An entry in two parts: the place, with the item's id and name, and the item.
+local function placeAndItem(entry)
+	local place, item = { id = entry.id, name = entry.name }, { }
+	for key, value in pairs(entry) do
+		local part = PLACE_FIELDS[key] and place or item
+		part[key] = value
+	end
+	return place, item
+end
+
+-- What changed in the Items tab between two states (itemsState), for items_set: the slots that hold something else or
+-- are in another state (on, hidden, counted...), and the items outside them that are new or edited. An item the build had
+-- before, as it is now, comes by id and name. Repeating the whole tab made every change cost about 5,000 tokens.
+local function itemsDifference(before, after)
+	local places, items = { }, { }
+	for _, list in ipairs({ before.equipped, before.otherItems }) do
+		for _, entry in ipairs(list) do
+			local place, item = placeAndItem(entry)
+			items[entry.id] = item
+			if entry.slot then
+				places[entry.slot] = place
+			end
+		end
+	end
+	for _, list in ipairs({ before.emptySlots, before.otherWeaponSetEmptySlots }) do
+		for _, slotName in ipairs(list) do
+			places[slotName] = "empty"
+		end
+	end
+	local changedSlots, changedItems = { }, { }
+	for _, entry in ipairs(after.equipped) do
+		local place, item = placeAndItem(entry)
+		if not T.Same(items[entry.id], item) then
+			t_insert(changedSlots, entry)
+		elseif not T.Same(places[entry.slot], place) then
+			t_insert(changedSlots, place)
+		end
+	end
+	for _, list in ipairs({ after.emptySlots, after.otherWeaponSetEmptySlots }) do
+		for _, slotName in ipairs(list) do
+			if places[slotName] ~= "empty" then
+				t_insert(changedSlots, { slot = slotName, empty = true })
+			end
+		end
+	end
+	for _, entry in ipairs(after.otherItems) do
+		local _, item = placeAndItem(entry)
+		if not T.Same(items[entry.id], item) then
+			t_insert(changedItems, entry)
+		end
+	end
+	local function ifChanged(key)
+		return not T.Same(before[key], after[key]) and after[key] or nil
+	end
+	return {
+		itemSet = after.itemSet,
+		itemSets = ifChanged("itemSets"),
+		weaponSet = after.weaponSet,
+		charmLimit = ifChanged("charmLimit"),
+		characterRunes = ifChanged("characterRunes"),
+		changedSlots = T.Array(changedSlots),
+		changedItems = changedItems[1] and T.Array(changedItems) or nil,
 	}
 end
 
@@ -337,7 +403,8 @@ T.Tool {
 			local item = findItem(build.itemsTab.items, build.itemsTab.itemOrderList, args.text)
 			text = { id = item.id, text = item:BuildRaw() }
 		end
-		local result = itemsState(build, args)
+		local result = itemsState(build)
+		result.otherItems, result.otherItemsPage = T.Page(result.otherItems, args, OTHER_ITEMS_PAGE, OTHER_ITEMS_MAX)
 		result.text = text
 		if args.variants ~= nil then
 			result.variants = describeVariants(build.itemsTab, (findItem(build.itemsTab.items, build.itemsTab.itemOrderList, args.variants)))
@@ -1409,8 +1476,10 @@ T.Tool {
 		.. "window lets one item be in several slots ('alsoIn'). Requirements the build does not meet are allowed and listed "
 		.. "('unmetRequirements'). Every change is checked first: one wrong change refuses the whole call before anything "
 		.. "changes. Each change can be undone with Ctrl+Z in the window. 'notes' says what Path of Building did on its own "
-		.. "(an item taken out of a slot it no longer fits). The result is the Items tab as items_get reads it, with the side "
-		.. "bar stats that moved.",
+		.. "(an item taken out of a slot it no longer fits). The result says only what changed, and items_get reads the rest: "
+		.. "'changedSlots' has each slot that holds something else or is in another state (a new or edited item whole, as "
+		.. "items_get gives it; one the build had before by id and name; a slot left empty, or new and empty, as 'empty'), "
+		.. "'changedItems' the new and edited items in no slot, and the side bar stats that moved.",
 	destructive = true,
 	modifies = true,
 	usesDialog = true,
@@ -1429,6 +1498,7 @@ T.Tool {
 		if not args.set and not args.weaponSet and not args.changes then
 			T.Fail("Give the changes to make ('set', 'weaponSet' or 'changes'); items_get lists the item sets, the slots and the items.")
 		end
+		local before = itemsState(build)
 		-- Everything is checked before anything changes: the set action, then each change against the set it
 		-- leaves active and the changes before it.
 		local setPlan = args.set and planItemSetAction(tab, args.set)
@@ -1477,7 +1547,7 @@ T.Tool {
 				step.report.unmetRequirements = unmetRequirements(build, step.equipped)
 			end
 		end
-		local result = itemsState(build, { })
+		local result = itemsDifference(before, itemsState(build))
 		result.setChange = setChange or nil
 		result.changes = reports[1] and T.Array(reports) or nil
 		result.notes = windowNotes(tab, plan)
