@@ -66,7 +66,8 @@ The extension finds the server's port and token in the installed version's setti
 for every message: a new token, another port, or Path of Building started after Claude needs nothing more. For a portable
 copy, choose its `Settings.xml` in the extension's settings (**Configure**), and `src\Settings.xml` for a copy of the
 repository. Path of Building must be open with the server on when you use it; otherwise Claude is told how to turn it on.
-The extension stays connected while Path of Building is closed. The web version (claude.ai) cannot reach a server on your
+The extension stays connected while Path of Building is closed, and Claude can start it (see
+[Starting Path of Building](#starting-path-of-building)). The web version (claude.ai) cannot reach a server on your
 computer, so use the desktop app.
 
 ### Claude Code
@@ -80,7 +81,8 @@ Claude Code can run the connector that comes with Path of MCP 2, so there is no 
 3. Start a new Claude Code session.
 
 The connector reads the port and token from Path of Building's settings file for every message, so a new token or port
-needs nothing more. While Path of Building is closed, Claude Code stays connected and Claude asks you to start it.
+needs nothing more. While Path of Building is closed, Claude Code stays connected, and Claude can start it (see
+[Starting Path of Building](#starting-path-of-building)) or asks you to.
 
 Without Node.js, add the server over HTTP instead. Claude Code then needs `/mcp` to reconnect when Path of Building was
 closed:
@@ -88,6 +90,18 @@ closed:
 ```
 claude mcp add --transport http path-of-building-poe2 http://127.0.0.1:49291/mcp --header "Authorization: Bearer <token>"
 ```
+
+### Starting Path of Building
+
+On Windows, the connector (the desktop app's extension, and Claude Code with **Copy for Claude Code**) has a tool of its
+own, `app_start`. It starts Path of Building when it is closed, as if you had opened it, and waits up to a minute until its
+server answers. It does nothing when Path of Building is open, and Path of Building stays open when your AI client closes.
+The program says where it is. It saves the folder of its `.exe` in the settings file beside the port and token, so the
+tool appears once this version has saved its settings: when you click **Save** in the **Local MCP server** dialog, or when
+it closes. The connector starts only `Path of Building-PoE2.exe`, or `Path{space}of{space}Building-PoE2.exe` in a copy of
+the repository, from that folder. There is no `app_start` when a token or port is given in the extension's settings (or in
+`POB_MCP_TOKEN` or `POB_MCP_PORT`), as the settings file found may then be another copy's. Clients that connect over HTTP
+do not have this tool.
 
 ### Other clients
 
@@ -140,6 +154,9 @@ requests, so you can see what a client did.
   without it.
 
 ## Tools
+
+The tools of Path of Building's server. The connector adds one of its own, `app_start` (see
+[Starting Path of Building](#starting-path-of-building)).
 
 | Tool | What it does |
 |---|---|
@@ -637,9 +654,12 @@ any other call.
 | `src/Modules/McpTools.lua` | The tool framework: registration, calls, dialogs, deferred results, size limits, paging; the prompts. |
 | `src/Modules/McpTools/*.lua` | The tools, one file per area of the window. |
 | `src/Modules/McpSafetyCopies.lua` | The safety copies: when one is made, where, which are deleted, and which build one belongs to. |
-| `src/Modules/McpConnector.js` | The connector: a stdio server without dependencies that Claude Code runs, and the desktop app's extension. It posts to Path of Building, with the port and token from the settings file, and answers for it while it is closed. |
+| `src/Modules/McpConnector.js` | The connector: a stdio server without dependencies that Claude Code runs, and the desktop app's extension. It posts to Path of Building, with the port and token from the settings file, and answers for it while it is closed. Its own tool, `app_start`, starts it: added to the tool list the client gets, not remembered or compared, and only for 2025-11-25 messages. |
 | `mcpb/` | The Claude desktop app extension's `manifest.json`, and the connector's tests: `node --test mcpb/test/*.test.js`. |
 | `src/Modules/McpPricing.lua` | `trade_price`'s pricing: reads the item, picks what drives its price, builds the searches, reads the Currency Exchange rates and sums up the listings. No requests. |
+
+**Settings.** The server's settings are the `McpServer` element of the settings file: `enabled`, `port`, `token` and
+`folder`, the folder the program's `.exe` is in (`GetRuntimePath`, left out when empty), which `app_start` starts it from.
 
 **Protocol.** One endpoint, `POST /mcp`, answered with `application/json` (no event stream; `GET` and `DELETE` get 405). It
 serves protocol version 2026-07-28 (no `initialize`; version and client capabilities in every request's `_meta`, mirrored

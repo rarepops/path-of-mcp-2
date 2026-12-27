@@ -109,10 +109,13 @@ function Server:LoadSettings(node)
 end
 
 function Server:SaveSettings()
+	-- The folder the program's exe is in, so the connector can start it (McpConnector.js, app_start). Empty in specs.
+	local folder = GetRuntimePath()
 	return { elem = "McpServer", attrib = {
 		enabled = tostring(self.enabled),
 		port = tostring(self.port),
 		token = self.token,
+		folder = folder ~= "" and folder or nil,
 	} }
 end
 

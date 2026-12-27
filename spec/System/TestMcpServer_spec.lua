@@ -710,6 +710,35 @@ describe("MCP server", function()
 			assert.are.equals(token, restored:EnsureToken())
 		end)
 
+		it("says where the program is, so the connector can start it", function()
+			local runtimePath = _G.GetRuntimePath
+			finally(function()
+				_G.GetRuntimePath = runtimePath
+			end)
+			local server = McpServer.New({ })
+			server.enabled = true
+			server:SetPort(50000)
+			local token = server:EnsureToken()
+			local function savedIn(folder)
+				_G.GetRuntimePath = function()
+					return folder
+				end
+				return server:SaveSettings()
+			end
+
+			assert.is_nil(savedIn("").attrib.folder)
+			local folder = "C:\\Games\\Tom & Jerry \195\169\\PoB"
+			local node = savedIn(folder)
+			assert.are.equals(folder, node.attrib.folder)
+
+			-- Loading settings that have it keeps everything else.
+			local restored = McpServer.New({ })
+			restored:LoadSettings(node)
+			assert.is_true(restored.enabled)
+			assert.are.equals(50000, restored.port)
+			assert.are.equals(token, restored:EnsureToken())
+		end)
+
 		it("falls back to the default port and a fresh token when the saved ones are unusable", function()
 			local server = McpServer.New({ })
 			server:LoadSettings({ elem = "McpServer", attrib = { enabled = "true", port = "http", token = "short" } })
