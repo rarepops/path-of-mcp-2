@@ -8,19 +8,14 @@ Path of MCP 2 is a fork of [Path of Building 2](https://github.com/PathOfBuildin
 
 It runs on Windows. The installer is not signed, so Windows may say that it does not know it: click **More info**, then **Run anyway**. The MCP server is off until you turn it on; [the guide](https://github.com/rarepops/path-of-mcp-2/blob/path-of-mcp/docs/mcp.md#turning-it-on) shows how. Both copies update themselves from this repository.
 
-## What's new in 0.28.1-mcp.2
+## What's new in 0.28.1-mcp.3
 
-* Plan your next passive points: the best ones in reach for damage, survival or any other stat
-* Ask what to look for in an item slot, and which slot to upgrade first
-* Try other gems, skill groups and main skills without changing the build
-* Let your AI client start Path of Building when it is closed
-* Keep the Claude desktop app and Claude Code connected while Path of Building is closed
-* Keep safety copies of the open build in the folder "MCP safety copies" of your builds
-* Shorter answers when items and skills change, so an AI client reads less
-* Fix crafting with modifiers that have two values, such as "Adds 13 to 22 Physical Damage"
-* Fix Trader searches for shields and quarterstaves (Filipe Cavalcante)
+* Say when the game would not allow a suggestion, such as a second crafted modifier or a support your attributes or Spirit cannot carry
+* Rank the supports you can really add first, and show how many more your attributes allow
+* Show which modifiers of an item are crafted, fractured or desecrated, and how many prefixes and suffixes are free
+* Show in trade searches which level and attributes your character lacks for each listing
 
-**If you already use Path of MCP 2:** it updates itself, but your AI client's connection does not. Renew it once, so that the client stays connected and can start Path of Building. In the Claude desktop app, install the new `Path-of-MCP-2.mcpb` as you did the first time. In Claude Code, run `claude mcp remove path-of-building-poe2`, then use **Copy for Claude Code** in the **Local MCP server** dialog; it needs Node.js 18 or later.
+**If you already use Path of MCP 2:** it updates itself. Coming from 0.28.1-mcp.1, also renew your AI client's connection once, so that the client stays connected and can start Path of Building. In the Claude desktop app, install the new `Path-of-MCP-2.mcpb` as you did the first time. In Claude Code, run `claude mcp remove path-of-building-poe2`, then use **Copy for Claude Code** in the **Local MCP server** dialog; it needs Node.js 18 or later.
 
 ## Credits
 
