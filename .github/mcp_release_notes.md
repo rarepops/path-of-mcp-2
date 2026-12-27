@@ -1,4 +1,4 @@
-Path of MCP 2 is a fork of [Path of Building 2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), the offline build planner for Path of Exile 2. It adds a local MCP server, so that an AI client such as Claude can work on the build you have open: read its stats, search the passive tree, equip and craft items, change skills, try a change before making it, compare builds and search the trade site. Every number comes from Path of Building itself.
+Path of MCP 2 is a fork of [Path of Building 2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), the offline build planner for Path of Exile 2. It adds a local MCP server, so that an AI client such as Claude can work on the build you have open: read its stats, search the passive tree, plan your next passive points, equip and craft items, change skills, try a change before making it, compare builds and search the trade site. Every number comes from Path of Building itself.
 
 ## Download
 
@@ -8,16 +8,19 @@ Path of MCP 2 is a fork of [Path of Building 2](https://github.com/PathOfBuildin
 
 It runs on Windows. The installer is not signed, so Windows may say that it does not know it: click **More info**, then **Run anyway**. The MCP server is off until you turn it on; [the guide](https://github.com/rarepops/path-of-mcp-2/blob/path-of-mcp/docs/mcp.md#turning-it-on) shows how. Both copies update themselves from this repository.
 
-## What's new in 0.28.1-mcp.1
+## What's new in 0.28.1-mcp.2
 
-This is the first release of Path of MCP 2. It has everything in [Filipe Cavalcante's version](https://github.com/filipecavalc/PathOfBuilding-PoE2-mcp) 0.28.0-mcp.2, which it is based on, and:
+* Plan your next passive points: the best ones in reach for damage, survival or any other stat
+* Ask what to look for in an item slot, and which slot to upgrade first
+* Try other gems, skill groups and main skills without changing the build
+* Let your AI client start Path of Building when it is closed
+* Keep the Claude desktop app and Claude Code connected while Path of Building is closed
+* Keep safety copies of the open build in the folder "MCP safety copies" of your builds
+* Shorter answers when items and skills change, so an AI client reads less
+* Fix crafting with modifiers that have two values, such as "Adds 13 to 22 Physical Damage"
+* Fix Trader searches for shields and quarterstaves (Filipe Cavalcante)
 
-* Update to the official Path of Building 0.28.1
-* Add a minimum Runic Ward to the trade tools, and show it for shields in the Trader
-* Fix opening a build, or closing the Manage dialog, switching your active tree and sets
-* Fix copying, renaming and deleting loadouts whose passive tree is of an older version
-* Fix changes being lost after deleting the first loadout while it is active
-* Show the download of an update as a percentage
+**If you already use Path of MCP 2:** it updates itself, but your AI client's connection does not. Renew it once, so that the client stays connected and can start Path of Building. In the Claude desktop app, install the new `Path-of-MCP-2.mcpb` as you did the first time. In Claude Code, run `claude mcp remove path-of-building-poe2`, then use **Copy for Claude Code** in the **Local MCP server** dialog; it needs Node.js 18 or later.
 
 ## Credits
 
