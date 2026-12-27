@@ -53,9 +53,11 @@ describe("MCP skills tools", function()
 		end
 		newBuild()
 		registry = McpTools.New({ })
-		assert.is_true(registry:Load("Skills", function(T)
-			LoadModule("Modules/McpTools/Skills", T)
-		end))
+		for _, name in ipairs({ "Rules", "Skills" }) do
+			assert.is_true(registry:Load(name, function(T)
+				LoadModule("Modules/McpTools/" .. name, T)
+			end))
+		end
 	end)
 
 	after_each(function()
@@ -175,6 +177,18 @@ describe("MCP skills tools", function()
 			local warnings = ok("skills_get").warnings
 			assert.are.same({ "Fireball" }, warnings.tooManySupports)
 			assert.are.same({ allowed = 9, groups = 11 }, warnings.tooManyGroups)
+		end)
+
+		it("says how many more supports of each attribute the character can take, at 5 of it each", function()
+			assert.are.same({ strength = 1, dexterity = 3, intelligence = 1 }, ok("skills_get").supportRoom)
+			paste("Fireball 20/0  1\nMagnified Area I 1/0  1")
+			assert.are.same({ strength = 1, dexterity = 3, intelligence = 0 }, ok("skills_get").supportRoom)
+			-- A character who ignores attribute requirements has no such limit
+			build.configTab.input.customMods = "ignore attribute requirements"
+			build.configTab:BuildModList()
+			build.buildFlag = true
+			runCallback("OnFrame")
+			assert.is_nil(ok("skills_get").supportRoom)
 		end)
 
 		it("reports lineage supports past the limit", function()
@@ -422,6 +436,25 @@ describe("MCP skills tools", function()
 			assert.are.same({ "Fireball" }, result.warnings.tooManySupports)
 		end)
 
+		it("says what the game would not allow after the change, and what the build lacked before it", function()
+			paste("Fireball 1/0  1")
+			local need = "You do not meet the Intelligence requirement of your total Intelligence support gems (15 needed, 7 there)."
+			local result = ok("skills_set", change({ action = "add_gem", group = 1, name = "Elemental Focus" },
+				{ action = "add_gem", group = 1, name = "Unleash" }, { action = "add_gem", group = 1, name = "Controlled Destruction" }))
+			assert.are.same({ need }, result.blocked)
+			assert.is_nil(result.alreadyBlocked)
+			result = ok("skills_set", change({ action = "edit_gem", group = 1, gem = 1, quality = 5 }))
+			assert.is_nil(result.blocked)
+			assert.are.same({ need }, result.alreadyBlocked)
+			result = ok("skills_set", change({ action = "add", gems = { { name = "Spark", level = 20 } } }))
+			local spark = "Spark needs character level 90 at gem level 20; the character is level 1."
+			local found = false
+			for _, line in ipairs(result.blocked) do
+				found = found or line == spark
+			end
+			assert.is_true(found, table.concat(result.blocked, " "))
+		end)
+
 		local function keys(result)
 			local names = { }
 			for key in pairs(result) do
@@ -435,7 +468,8 @@ describe("MCP skills tools", function()
 			paste("Fireball 20/0  1")
 			paste("Spark 20/0  1")
 			local result = ok("skills_set", change({ action = "add_gem", group = 2, name = "Magnified Area I" }))
-			assert.are.same({ "changedGroups", "skillSet", "statChanges" }, keys(result))
+			-- Level 20 gems on a level 1 character: it lacked their level and Intelligence before
+			assert.are.same({ "alreadyBlocked", "changedGroups", "skillSet", "statChanges" }, keys(result))
 			assert.are.same({ ok("skills_get").groups[2] }, result.changedGroups)
 			assert.are.equals("Magnified Area I", result.changedGroups[1].gems[2].name)
 		end)
@@ -837,6 +871,117 @@ describe("MCP skills tools", function()
 			assert.are.equals(3, #first.gems)
 			local second = ranked({ group = 1, limit = 3, offset = 3 })
 			assert.are_not.equals(first.gems[1].name, second.gems[1].name)
+		end)
+
+		local function candidate(result, name)
+			for _, gem in ipairs(result.gems) do
+				if gem.name == name then
+					return gem
+				end
+			end
+			error("no candidate " .. name)
+		end
+
+		local function noRoom(attribute, needed, there)
+			return string.format("Not enough %s: supports already need %d of %d, and this one needs 5 more.", attribute, needed, there)
+		end
+
+		it("says why a support cannot be added, and lists those that can first", function()
+			paste("Fireball 20/0  1\nMagnified Area I 1/0  1\nPierce I 1/0  1")
+			local result = ranked({ group = 1, limit = 200 })
+			assert.are.same({ strength = 1, dexterity = 2, intelligence = 0 }, result.room)
+			local area = ranked({ group = 1, search = "magnified area" })
+			assert.are.equals("intelligence", candidate(area, "Magnified Area II").attribute)
+			assert.are.same({ noRoom("Intelligence", 5, 7), "The skill has Magnified Area I already, of the same category." },
+				candidate(area, "Magnified Area II").blocked)
+			assert.are.same({ noRoom("Intelligence", 5, 7), "The skill has this gem already." }, candidate(area, "Magnified Area I").blocked)
+			local seenBlocked, previous = false
+			for _, gem in ipairs(result.gems) do
+				if gem.blocked then
+					seenBlocked = true
+				else
+					assert.is_false(seenBlocked, gem.name .. " follows a blocked gem")
+					assert.is_true(not previous or (previous.canSupport or false) ~= (gem.canSupport or false) or previous.value >= gem.value, gem.name)
+					previous = gem
+				end
+			end
+			assert.is_true(seenBlocked)
+			-- The gem replaced frees its place and its attribute, but the others' categories stay
+			local replacing = ranked({ group = 1, gem = "Magnified Area I", limit = 200 })
+			assert.are.same({ strength = 1, dexterity = 2, intelligence = 1 }, replacing.room)
+			assert.is_nil(candidate(ranked({ group = 1, gem = "Magnified Area I", search = "magnified area" }), "Magnified Area II").blocked)
+			assert.are.same({ "The skill has Pierce I already, of the same category." },
+				candidate(ranked({ group = 1, gem = "Magnified Area I", search = "pierce" }), "Pierce II").blocked)
+		end)
+
+		it("says that a lineage support is used as often as it may be, and that a gem needs a higher level", function()
+			paste("Fireball 20/0  1\nDialla's Desire 1/0  1")
+			paste("Spark 20/0  1")
+			local dialla = candidate(ranked({ group = 2, search = "dialla" }), "Dialla's Desire")
+			assert.are.same({ noRoom("Intelligence", 5, 7), "A lineage support in use already: 1 of the 1 the character can have." }, dialla.blocked)
+			assert.is_nil(candidate(ranked({ group = 1, gem = "Dialla's Desire", search = "dialla" }), "Dialla's Desire").blocked)
+			-- No gem of the game needs a level for its first level: one is made to for this test
+			local levels
+			for _, gemData in pairs(build.data.gems) do
+				if gemData.name == "Pierce I" then
+					levels = gemData.grantedEffect.levels[1]
+				end
+			end
+			local required = levels.levelRequirement
+			finally(function()
+				levels.levelRequirement = required
+			end)
+			levels.levelRequirement = 10
+			assert.are.same({ "Needs character level 10; the character is level 1." },
+				candidate(ranked({ group = 2, search = "pierce" }), "Pierce I").blocked)
+		end)
+
+		it("says which gems the character has no Spirit for, also when it ranks by Full DPS", function()
+			local function withSpirit(spirit)
+				build.configTab.input.customMods = "+" .. spirit .. " to Spirit\n+100 to all Attributes"
+				build.configTab:BuildModList()
+				build.buildFlag = true
+				runCallback("OnFrame")
+			end
+			paste("Mana Remnants 1/0  1")
+			paste("Fireball 1/0  1")
+			build.skillsTab.socketGroupList[2].includeInFullDPS = true
+			for _, stat in ipairs({ "Combined DPS", "Full DPS" }) do
+				local function clarity()
+					local result = ranked({ group = 1, stat = stat, search = "clarity" })
+					local gem = candidate(result, "Clarity I")
+					-- It changes no damage: the value is still that of the stat ranked by
+					assert.are.equals(result.stat.current, gem.value, stat)
+					return gem.blocked
+				end
+				withSpirit(35)
+				assert.are.same({ "Not enough Spirit: -5 unreserved with it, 5 now." }, clarity(), stat)
+				withSpirit(40)
+				assert.is_nil(clarity(), stat)
+				-- Too little before is no news, unless the gem makes it less
+				withSpirit(20)
+				assert.are.same({ "Not enough Spirit: -20 unreserved with it, -10 now." }, clarity(), stat)
+				assert.is_nil(candidate(ranked({ group = 2, stat = stat, search = "pierce" }), "Pierce I").blocked, stat)
+			end
+		end)
+
+		it("refuses a skill with 5 supports unless given the one to replace, naming them", function()
+			local five = { "Magnified Area I", "Pierce I", "Ignite I", "Fire Penetration II", "Unleash" }
+			local text = "Fireball 20/0  1"
+			for _, name in ipairs(five) do
+				text = text .. "\n" .. name .. " 1/0  1"
+			end
+			paste(text)
+			local result, message = rank({ group = 1 })
+			assert.is_nil(result)
+			for _, name in ipairs(five) do
+				assert.is_truthy(message:find(name, 1, true), message)
+			end
+			assert.is_truthy(message:find("'gem'", 1, true), message)
+			assert.is_truthy(ranked({ group = 1, gem = "Unleash" }).gems[1])
+			-- A support that is disabled leaves its place
+			paste(text:gsub("Unleash 1/0  1", "Unleash 1/0 DISABLED 1"))
+			assert.is_truthy(ranked({ group = 2 }).gems[1])
 		end)
 
 		it("stops when the build changes while it runs, and never answers with numbers for the old build", function()

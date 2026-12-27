@@ -17,6 +17,7 @@ assert(T.SimulateItems and T.SIMULATE_ITEMS_INPUT, "simulate needs the Items too
 assert(T.SimulatePassives and T.SIMULATE_TREE_INPUT, "simulate needs the Tree tools, which did not load")
 assert(T.SimulateConfig and T.SIMULATE_CONFIG_INPUT, "simulate needs the Configuration tools, which did not load")
 assert(T.SimulateSkills and T.SIMULATE_SKILLS_INPUT and T.Apart, "simulate needs the Skills tools, which did not load")
+assert(T.Problems and T.NewProblems, "simulate needs the rules")
 
 -- A number fit for JSON (dkjson refuses NaN and infinities), as calculated.
 local function finite(value)
@@ -85,23 +86,64 @@ local function simulate(build, args, skills)
 			notes[1] and (" " .. t_concat(notes, " ")) or "")
 	end
 	local calcFunc, base = build.calcsTab:GetMiscCalculator()
+	-- What the build lacks as it is, to tell it apart from what the changes make it lack
+	local before = T.Problems({
+		build = build,
+		output = base,
+		spec = build.spec,
+		warnings = build.calcsTab.mainEnv.itemWarnings,
+		itemIn = function(slot)
+			return build.itemsTab.items[slot.selItemId]
+		end,
+	})
 	if skills then
 		calcFunc, base = skills.calcFunc, skills.base or base
 	end
+	-- The build, or its stand-in, that calculates: a trial writes its warnings there
+	local worker = skills and skills.build or build
+	local after
 	local function calculate()
 		return items.withToggles(function()
-			return calcFunc(items.override)
+			local mainEnv, override = worker.calcsTab.mainEnv, items.override
+			local kept = mainEnv.itemWarnings
+			mainEnv.itemWarnings = { }
+			local done, output = pcall(calcFunc, override)
+			local warnings = mainEnv.itemWarnings
+			mainEnv.itemWarnings = kept
+			if not done then
+				error(output, 0)
+			end
+			after = T.Problems({
+				build = worker,
+				output = output,
+				spec = override.spec or build.spec,
+				warnings = warnings,
+				itemIn = function(slot)
+					if slot.slotName == override.repSlotName then
+						return override.repItem
+					end
+					return build.itemsTab.items[slot.selItemId]
+				end,
+			})
+			return output
 		end)
 	end
 	local output = config.withOptions(calculate)
 	if passives then
 		simulated.passives.points = passives.points(output)
 	end
+	local blocked, already = T.NewProblems(before, after)
+	if items.item then
+		for _, reason in ipairs(T.ItemBlocked(items.item)) do
+			t_insert(blocked, s_format("%s: %s", items.item.name, reason))
+		end
+	end
 	local result = {
 		simulated = simulated,
 		-- The main skill of the build given decides which stats are worded: the stand-in's when it calculates
 		statChanges = T.StatChanges(skills and skills.build or build, base, output),
-		unmetRequirements = T.UnmetRequirements(build, output),
+		blocked = blocked[1] and T.Array(blocked) or nil,
+		alreadyBlocked = already[1] and T.Array(already) or nil,
 		notes = notes[1] and T.Array(notes) or nil,
 	}
 	if args.fields then
@@ -130,7 +172,8 @@ T.Tool {
 		.. "checked as items_set, tree_set, config_set and skills_set check it before anything is worked out, and one change that cannot be "
 		.. "made, or a value the window would not take, refuses the call. The result: what was simulated (for passives, what was added, removed and "
 		.. "moved, the attributes and choices changed, the jewels left in sockets taken off, and the top bar's point counter afterwards), the side bar stats that change as Path of Building's "
-		.. "tooltips word them ('statChanges'), the side bar's warnings about attribute requirements afterwards, and the 'fields' "
+		.. "tooltips word them ('statChanges'), what the game would not allow after the changes ('blocked'; what it did not allow "
+		.. "before them and still does not is under 'alreadyBlocked'), and the 'fields' "
 		.. "asked for before and after, unrounded. Nothing in the build or the window changes.",
 	readOnly = true,
 	idempotent = true,

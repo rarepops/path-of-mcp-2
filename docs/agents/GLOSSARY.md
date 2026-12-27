@@ -107,6 +107,10 @@ How one number in the Calcs tab is made, step by step.
 Calculating what a change would do without making it in the open build.
 _Avoid_: preview, dry run
 
+**Blocked**:
+What the game would not allow, as a tool says it of an item, a gem or a change. Only what is certain is said. What a build did not meet before a change, and still does not, is already blocked.
+_Avoid_: invalid, unmet requirements
+
 ## Party and compare
 
 **Party member**:

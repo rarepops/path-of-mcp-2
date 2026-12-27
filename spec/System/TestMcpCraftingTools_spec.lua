@@ -130,9 +130,85 @@ local function openWith(names)
 	return shared
 end
 
+-- A rare bow as the game copies it (Ctrl+Alt+C), its one crafted modifier marked by the game.
+local BOW = [[
+Item Class: Bows
+Rarity: Rare
+Dread Thirst
+Chieftain Bow
+--------
+Quality: +20% (augmented)
+Physical Damage: 190-370 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.15
+--------
+Requires: Level 76, 163 Dex
+--------
+Sockets: S S 
+--------
+Item Level: 80
+--------
+36% increased Physical Damage (rune)
+--------
+{ Implicit Modifier }
+Targets can be affected by +1 of your Poisons at the same time
+--------
+{ Prefix Modifier "Tyrannical" (Tier: 2) — Damage, Physical, Attack }
+161(155-169)% increased Physical Damage
+{ Prefix Modifier "Consistent" (Tier: 6) — Attack }
++140(124-167) to Accuracy Rating
+{ Crafted Prefix Modifier "Razor-sharp" (Tier: 3) — Damage, Physical, Attack }
+Adds 19(16-24) to 33(28-42) Physical Damage
+{ Suffix Modifier "of Degeneration" (Tier: 1) — Ailment }
+38(31-45)% increased Magnitude of Damaging Ailments you inflict
+{ Suffix Modifier "of Legend" (Tier: 1) — Life }
+Gain 77(69-84) Life per enemy killed
+{ Suffix Modifier "of Consumption" (Tier: 4) — Mana }
+Gain 17(15-20) Mana per enemy killed]]
+
+-- The same bow without its crafted modifier and with one suffix free
+local OPEN_BOW = BOW:gsub("{ Crafted Prefix Modifier[^\n]*\n[^\n]*\n", ""):gsub("\n{ Suffix Modifier \"of Consumption\"[^\n]*\n[^\n]*$", "")
+-- And with Astrid's Creativity in a rune socket
+local RUNED_BOW = BOW:gsub("36%% increased Physical Damage %(rune%)", "18%% increased Physical Damage (rune)\nCan have 1 additional Crafted Modifier (rune)")
+-- A rare bow as plain lines, which the dialog offers its Prefix and Suffix sources
+local PLAIN_BOW = "Rarity: Rare\nTest Thing\nChieftain Bow\nItem Level: 80\nImplicits: 0\n161% increased Physical Damage\n"
+	.. "Adds 19 to 33 Physical Damage\nAdds 10 to 20 Fire Damage"
+local MAGIC_BOW = "Rarity: Magic\nChieftain Bow\nItem Level: 80\nImplicits: 0\nGain 17 Mana per enemy killed"
+
+local CRAFTED_TAKEN = "An item can have one crafted modifier, and this one has it: 'Adds 19 to 33 Physical Damage'. "
+	.. "The rune Astrid's Creativity allows one more."
+local FOR_MAGIC = "This essence works on a magic item; this one is rare."
+local FOR_RARE = "This essence works on a rare item; this one is magic."
+
+-- The option of a source's list whose label starts with name, and the listing
+local function option(item, source, name)
+	local listing = craft({ action = "modifier", item = item, source = source, limit = 100 })
+	for _, entry in ipairs(listing.options) do
+		if entry.label:sub(1, #name + 1) == name .. " " then
+			return entry, listing
+		end
+	end
+	error("no option " .. name .. " of " .. source)
+end
+
+local function add(item, source, name)
+	local entry = option(item, source, name)
+	return craft({ action = "modifier", item = item, source = source, modifier = entry.label })
+end
+
+local function matching(list, text)
+	local found = 0
+	for _, entry in ipairs(list or { }) do
+		if entry:find(text, 1, true) then
+			found = found + 1
+		end
+	end
+	return found
+end
+
 describe("MCP items_craft", function()
 	before_each(function()
-		openWith({ "Goals", "Items", "Tree", "Crafting" })
+		openWith({ "Goals", "Rules", "Items", "Tree", "Crafting" })
 	end)
 
 	after_each(closeBuild)
@@ -505,9 +581,26 @@ describe("MCP items_craft", function()
 		end
 		main:ClosePopup()
 		tab:SetDisplayItem(before.displayItem)
-		assert.are.same(window, labels(sorted.options))
-		assert.is_true(sorted.options[1].change > 0)
-		assert.are.equals(sorted.options[1].value - sorted.sort.current, sorted.options[1].change)
+		-- The dialog's order, with the options that cannot be chosen (the lower essences on a rare amulet) at the end
+		local blocked, ordered = { }, { }
+		for _, option in ipairs(sorted.options) do
+			blocked[option.label] = option.blocked ~= nil
+		end
+		for _, wanted in ipairs({ false, true }) do
+			for _, label in ipairs(window) do
+				if blocked[label] == wanted then
+					table.insert(ordered, label)
+				end
+			end
+		end
+		assert.are.same(ordered, labels(sorted.options))
+		assert.is_true(blocked[window[1]])
+		local best
+		for _, option in ipairs(sorted.options) do
+			best = best or (option.label == window[1] and option)
+		end
+		assert.is_true(best.change > 0)
+		assert.are.equals(best.value - sorted.sort.current, best.change)
 		-- Rounded as the stat comparisons show Life: whole numbers
 		for _, option in ipairs(sorted.options) do
 			assert.are.equals(math.floor(option.value), option.value)
@@ -669,6 +762,150 @@ describe("MCP items_craft", function()
 		message = fails("items_craft", { action = "anoint", item = amulet, slot = "Helmet" })
 		assert.is_truthy(message:find("does not go in Helmet", 1, true), message)
 	end)
+	it("says a second crafted modifier cannot be had, naming the first, unless a rune allows one more", function()
+		local entry, listing = option(BOW, "Essence", "Perfect Essence of Battle")
+		assert.are.same({ CRAFTED_TAKEN }, listing.blocked)
+		local added = craft({ action = "modifier", item = BOW, source = "Essence", modifier = entry.label })
+		assert.are.equals(CRAFTED_TAKEN, added.blocked[1])
+		assert.are.equals(1, matching(added.blocked, "2 crafted modifiers, at most 1: "), table.concat(added.blocked, " | "))
+		assert.is_truthy(added.item:find("{crafted}", 1, true))
+		-- With the rune no more than the free places count, and the bow is full
+		local runed, runedListing = option(RUNED_BOW, "Essence", "Perfect Essence of Battle")
+		assert.is_nil(runedListing.blocked)
+		local second = craft({ action = "modifier", item = RUNED_BOW, source = "Essence", modifier = runed.label })
+		assert.are.equals(1, #second.blocked, table.concat(second.blocked, " | "))
+		assert.is_truthy(second.blocked[1]:find("at most 3: ", 1, true), second.blocked[1])
+	end)
+
+	it("counts an essence's line as the crafted modifier, also after the affixes changed or the item was pasted", function()
+		local first = add(OPEN_BOW, "Essence", "Perfect Essence of Battle")
+		assert.is_nil(first.blocked)
+		assert.is_truthy(first.item:find("{crafted}", 1, true))
+		local function crafted(item)
+			local _, listing = option(item, "Essence", "Perfect Essence of Abrasion")
+			return listing.blocked and listing.blocked[1] or ""
+		end
+		assert.is_truthy(crafted(first.item):find("and this one has it: '+2 to Level of all Attack Skills'", 1, true), crafted(first.item))
+		local changed = craft({ action = "affix", item = first.item, affix_type = "suffix", affix_index = 1, remove = true })
+		assert.is_truthy(crafted(changed.item):find("this one has it", 1, true), crafted(changed.item))
+		-- Pasted with its crafted modifier, and a suffix taken off before
+		local pasted = craft({ action = "affix", item = BOW, affix_type = "suffix", affix_index = 1, remove = true })
+		assert.is_truthy(pasted.item:find("{crafted}", 1, true), pasted.item)
+		assert.is_truthy(crafted(pasted.item):find("this one has it: 'Adds 19 to 33 Physical Damage'", 1, true), crafted(pasted.item))
+	end)
+
+	it("keeps the crafted mark on its modifier when another one shares its wording", function()
+		local hale, monk = "{ Crafted Prefix Modifier \"Hale\" }\n+15 to maximum Life", "{ Prefix Modifier \"Monk's\" }\n10% increased Energy Shield\n+8 to maximum Life"
+		for _, order in ipairs({ { hale, monk }, { monk, hale } }) do
+			local robe = "Rarity: Rare\nTest Thing\nVile Robe\n--------\nItem Level: 80\n--------\n" .. table.concat(order, "\n")
+				.. "\n{ Suffix Modifier \"of the Brute\" }\n+7 to Strength"
+			for _ = 1, 2 do
+				robe = craft({ action = "affix", item = robe, affix_type = "suffix", affix_index = 1, remove = true }).item
+				local _, listing = option(robe, "Essence", "Perfect Essence of the Body")
+				assert.are.equals(1, #listing.blocked)
+				assert.is_truthy(listing.blocked[1]:find("this one has it: '+", 1, true), listing.blocked[1])
+				assert.is_falsy(listing.blocked[1]:find("Energy Shield", 1, true), listing.blocked[1])
+			end
+		end
+		-- An essence's own line that reads as a line of another modifier is the crafted one
+		local made = add("Rarity: Magic\nMonk's Vile Robe\n--------\nItem Level: 80\n--------\n" .. monk, "Essence", "Greater Essence of the Body")
+		assert.is_nil(made.blocked)
+		local _, listing = option(made.item, "Essence", "Perfect Essence of the Body")
+		assert.is_truthy(listing.blocked[1]:find("this one has it: '%+%d+ to maximum Life'%."), listing.blocked[1])
+	end)
+
+	it("says an essence is for the other rarity, and makes a magic item rare with a lower one", function()
+		local greater = option(MAGIC_BOW, "Essence", "Greater Essence of Flames")
+		assert.is_nil(greater.blocked)
+		assert.are.same({ FOR_RARE }, option(MAGIC_BOW, "Essence", "Perfect Essence of Battle").blocked)
+		local made = craft({ action = "modifier", item = MAGIC_BOW, source = "Essence", modifier = greater.label })
+		assert.are.equals("RARE", made.rarity)
+		assert.are.equals("New Item", made.name:match("^[^,]+"))
+		assert.is_nil(made.blocked)
+		assert.is_nil(made.note)
+		-- On an item Path of Building crafted, whose affixes are kept
+		local empty = craft({ action = "create", base = "Prismatic Ring", rarity = "magic" }).item
+		local strength = craft({ action = "affix", item = empty, affix_type = "suffix", search = "strength" }).options[1].bestId
+		local ring = craft({ action = "affix", item = empty, affix_type = "suffix", modifier = strength })
+		local rare = add(ring.item, "Essence", "Greater Essence of the Mind")
+		assert.are.equals("RARE", rare.rarity)
+		assert.are.equals(6, #rare.affixes)
+		assert.are.equals(ring.affixes[2].id, rare.affixes[4].id)
+		assert.is_nil(rare.blocked)
+
+		assert.are.same({ FOR_MAGIC }, option(OPEN_BOW, "Essence", "Greater Essence of Flames").blocked)
+		local onRare = add(OPEN_BOW, "Essence", "Greater Essence of Flames")
+		assert.are.same({ FOR_MAGIC }, onRare.blocked)
+		assert.are.equals("RARE", onRare.rarity)
+	end)
+
+	it("says what holds whatever is chosen, and which options repeat a modifier the item has", function()
+		local abrasion = option(BOW, "Essence", "Greater Essence of Abrasion")
+		assert.are.same({ "The item has a modifier of this group already: 'Adds 19 to 33 Physical Damage'.", FOR_MAGIC }, abrasion.blocked)
+		local tyrannical, prefixes = option(PLAIN_BOW, "Prefix", "Tyrannical")
+		assert.are.same({ "The item has a modifier of this group already: '161% increased Physical Damage'." }, tyrannical.blocked)
+		assert.are.equals(1, matching(prefixes.blocked, "All 3 prefixes are taken: "), tostring(prefixes.blocked and prefixes.blocked[1]))
+		assert.is_nil(craft({ action = "modifier", item = PLAIN_BOW, source = "Suffix" }).blocked)
+		-- A line written without its mark: nothing is known of it but its wording
+		assert.are.same({ "The item has a modifier of this group already: 'Adds 19 to 33 Physical Damage'.", FOR_MAGIC },
+			option(PLAIN_BOW, "Essence", "Greater Essence of Abrasion").blocked)
+
+		for _, state in ipairs({ "Corrupted", "Mirrored", "Sanctified" }) do
+			local text = PLAIN_BOW .. "\n--------\n" .. state
+			local expected = "The item is " .. state:lower() .. ": most methods of crafting cannot be used on it."
+			assert.are.same({ expected }, craft({ action = "modifier", item = text, source = "Suffix" }).blocked)
+			assert.are.same({ expected }, craft({ action = "affix", item = OPEN_BOW .. "\n--------\n" .. state }).blocked)
+			assert.is_nil(craft({ action = "modifier", item = text, custom = "+5 to Strength" }).blocked)
+		end
+
+		local desecrate = craft({ action = "modifier", item = OPEN_BOW, source = "Desecrated" })
+		assert.is_nil(desecrate.blocked)
+		assert.is_nil(desecrate.options[1].blocked)
+		local done = craft({ action = "modifier", item = OPEN_BOW, source = "Desecrated", modifier = desecrate.options[1].id })
+		assert.is_nil(done.blocked)
+		local again = craft({ action = "modifier", item = done.item, source = "Desecrated" })
+		assert.are.equals(1, matching(again.blocked, "has a desecrated modifier already"), tostring(again.blocked and again.blocked[1]))
+	end)
+
+	it("notes that a Perfect essence and desecrating a full item take a modifier off first", function()
+		local LOSES = "a modifier that will be gone"
+		local function note(args)
+			return craft(args).note or ""
+		end
+		assert.is_truthy(note({ action = "modifier", item = BOW, source = "Essence" }):find(LOSES, 1, true))
+		assert.is_falsy(note({ action = "modifier", item = MAGIC_BOW, source = "Essence" }):find(LOSES, 1, true))
+		assert.is_truthy(add(OPEN_BOW, "Essence", "Perfect Essence of Battle").note:find("Perfect or corrupted essence", 1, true))
+		assert.is_truthy(note({ action = "modifier", item = BOW, source = "Desecrated" }):find(LOSES, 1, true))
+		assert.is_falsy(note({ action = "modifier", item = OPEN_BOW, source = "Desecrated" }):find(LOSES, 1, true))
+		-- A modifier of one line: what one of two lines holds is not certain
+		local single
+		for _, entry in ipairs(craft({ action = "modifier", item = BOW, source = "Desecrated", limit = 100 }).options) do
+			if not entry.blocked and not entry.label:find("/", 1, true) then
+				single = single or entry
+			end
+		end
+		local lost = craft({ action = "modifier", item = BOW, source = "Desecrated", modifier = single.id })
+		assert.is_truthy(lost.note:find("Desecrating a full item", 1, true), lost.note)
+		assert.are.equals(1, matching(lost.blocked, "at most "), tostring(lost.blocked and lost.blocked[1]))
+	end)
+
+	it("lists the options that are not blocked first, and pages through every option once", function()
+		local all = craft({ action = "modifier", item = BOW, source = "Essence", limit = 100 })
+		assert.is_nil(all.options[1].blocked)
+		local seenBlocked = false
+		for _, entry in ipairs(all.options) do
+			seenBlocked = seenBlocked or entry.blocked ~= nil
+			assert.are.equals(seenBlocked, entry.blocked ~= nil, entry.label)
+		end
+		assert.is_true(seenBlocked)
+		local paged = { }
+		for offset = 0, all.page.total - 1, 7 do
+			for _, entry in ipairs(craft({ action = "modifier", item = BOW, source = "Essence", offset = offset, limit = 7 }).options) do
+				table.insert(paged, entry.label)
+			end
+		end
+		assert.are.same(labels(all.options), paged)
+	end)
 end)
 
 describe("MCP tree_get granted passives", function()
@@ -724,7 +961,7 @@ describe("MCP items_wishlist", function()
 	local T
 
 	before_each(function()
-		T = openWith({ "Goals", "Items", "Tree", "Config", "Skills", "Calcs", "Crafting" })
+		T = openWith({ "Goals", "Rules", "Items", "Tree", "Config", "Skills", "Calcs", "Crafting" })
 	end)
 
 	after_each(closeBuild)
@@ -1009,6 +1246,13 @@ describe("MCP items_wishlist", function()
 			late = late + (entry.why == "not reached in time; ask for it with 'slot'" and 1 or 0)
 		end
 		assert.are.equals(15, #result.slots + late)
+	end)
+
+	it("wishes for items that simulate does not block", function()
+		for _, slot in ipairs({ "Ring 1", "Helmet", "Body Armour", "Weapon 1" }) do
+			local result = ok("simulate", { equip = { slot = slot, text = wish({ slot = slot }).item, copyAugments = false } })
+			assert.is_nil(result.blocked, slot .. ": " .. table.concat(result.blocked or { }, " "))
+		end
 	end)
 
 	it("wishes for an empty slot, and for one with a unique, keeping its runes", function()

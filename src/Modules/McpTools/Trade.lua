@@ -10,6 +10,7 @@ local tradeHelpers = LoadModule("Classes/TradeHelpers")
 local McpPricing = LoadModule("Modules/McpPricing")
 -- The weights the Trader's search goes by, with their argument, are shared with the advising tools (Goals)
 assert(T.StatWeights, "the Trade tools need the goals")
+assert(T.ItemLacks, "the Trade tools need the rules")
 
 local t_insert = table.insert
 local t_concat = table.concat
@@ -848,7 +849,7 @@ local function sortListings(standIn, search)
 end
 
 -- The search's listings as trade_search returns them, best first, and the rest of its result.
-local function searchResult(standIn, requests, search)
+local function searchResult(standIn, requests, search, build)
 	local listings = { }
 	for rank, sorted in ipairs(standIn.sortedResultTbl[1]) do
 		local listing = standIn.resultTbl[1][sorted.index]
@@ -860,6 +861,7 @@ local function searchResult(standIn, requests, search)
 		local score = evaluation and standIn:GetResultScorePercent(evaluation)
 		local divine, exalted = convertedPrice(standIn, listing.currency, listing.amount)
 		local indexed = requests.listed[listing.id]
+		local item = new("Item"):Item(listing.item_string)
 		t_insert(listings, {
 			rank = rank,
 			price = { amount = listing.amount, currency = listing.currency, type = listing.priceType },
@@ -873,6 +875,7 @@ local function searchResult(standIn, requests, search)
 			whisper = listing.whisper,
 			link = not listing.whisper and listingLink(requests, search.league, listing) or nil,
 			item = listing.item_string,
+			blocked = item.base and T.ItemLacks(build, item),
 		})
 	end
 	local statWeightsUsed = { }
@@ -1077,7 +1080,7 @@ local function searchListings(build, args, resolve)
 		end
 		sortListings(standIn, search)
 		T.Settle(resolve, function()
-			local result, all = searchResult(standIn, requests, search)
+			local result, all = searchResult(standIn, requests, search, build)
 			lastSearch = { key = argumentsKey(args), spec = spec, revision = revision, time = os.time(), result = result, listings = all }
 			return pagedResult(copyTable(result, true), all, args)
 		end)
@@ -1098,7 +1101,7 @@ T.Tool {
 		.. "weighted search, as the Trader leaves it: the quality raised to the default as if the buyer adds it, but on uniques, "
 		.. "corrupted or mirrored items and charms, then as the Query Options chose: 'Copy Current' for either copies in both the "
 		.. "build's runes and anoint; otherwise removing the runes, but socket-bound ones, goes before and instead of removing the "
-		.. "anoint). A search takes some seconds; the "
+		.. "anoint); and 'blocked', the level and attributes the character lacks for it now. A search takes some seconds; the "
 		.. "window keeps responding. The Trader's own choices and results are left as they are.",
 	readOnly = true,
 	openWorld = true,

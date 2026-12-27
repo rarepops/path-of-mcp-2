@@ -224,7 +224,7 @@ describe("MCP calcs tools", function()
 		newBuild()
 		build.AddStatComparesToTooltip = addStatComparesToTooltip
 		registry = McpTools.New({ })
-		for _, name in ipairs({ "Items", "Tree", "Config", "Skills", "Calcs" }) do
+		for _, name in ipairs({ "Rules", "Items", "Tree", "Config", "Skills", "Calcs" }) do
 			assert.is_true(registry:Load(name, function(T)
 				LoadModule("Modules/McpTools/" .. name, T)
 			end))
@@ -419,9 +419,9 @@ describe("MCP calcs tools", function()
 			assert.are.equals(build.calcsTab.mainOutput.FireResist, result.values.FireResist.after)
 		end)
 
-		it("lists the side bar's requirement warnings after the change, and the fields it does not have", function()
+		it("says what the character would lack after the change, and the fields it does not have", function()
 			local result = ok("simulate", { equip = { text = "Rarity: NORMAL\nExpert Dualstring Bow\nLevelReq: 78" }, fields = { "Life", "NoSuchField" } })
-			assert.is_true(anyLine(result.unmetRequirements, "Dexterity requirement"))
+			assert.is_true(anyLine(result.blocked, "Dexterity requirement"))
 			assert.are.same({ "NoSuchField" }, result.missing)
 		end)
 
@@ -530,6 +530,155 @@ describe("MCP calcs tools", function()
 			local popup = main.popups[1]
 			ok("simulate", { equip = { text = HELMET, slot = "Helmet" } })
 			assert.are.equals(popup, main.popups[1])
+		end)
+	end)
+
+	describe("simulate, what the game would not allow", function()
+		-- A level 1 character with 7 Strength, 15 Dexterity and 7 Intelligence: room for 1, 3 and 1 supports
+		local function fireball(...)
+			local text = "Fireball 1/0  1"
+			for _, name in ipairs({ ... }) do
+				text = text .. "\n" .. name .. " 1/0  1"
+			end
+			build.skillsTab:PasteSocketGroup(text)
+			frame()
+		end
+
+		local function support(name)
+			return { action = "add_gem", group = 1, name = name }
+		end
+
+		local function supportsNeed(attribute, needed, there)
+			return string.format("You do not meet the %s requirement of your total %s support gems (%d needed, %d there).",
+				attribute, attribute, needed, there)
+		end
+
+		local HELM = "Rarity: RARE\nTest Helm\nSoldier Greathelm\nImplicits: 0\n+20 to maximum Life"
+
+		it("keeps what the build lacks already under alreadyBlocked, and under blocked when the change makes it worse", function()
+			fireball("Fire Penetration II", "Fire Attunement")
+			local result = ok("simulate", { equip = { text = RING, slot = "Ring 1" } })
+			assert.is_nil(result.blocked)
+			assert.are.same({ supportsNeed("Strength", 10, 7) }, result.alreadyBlocked)
+			result = ok("simulate", { groups = { support("Ignite III") } })
+			assert.are.same({ supportsNeed("Strength", 15, 7) }, result.blocked)
+			assert.is_nil(result.alreadyBlocked)
+		end)
+
+		it("blocks supports that only fail together, and takes as many of an attribute as skills_get's supportRoom says", function()
+			fireball()
+			local three = { support("Elemental Focus"), support("Unleash"), support("Controlled Destruction") }
+			for _, one in ipairs(three) do
+				assert.is_nil(ok("simulate", { groups = { one } }).blocked)
+			end
+			assert.are.same({ supportsNeed("Intelligence", 15, 7) }, ok("simulate", { groups = three }).blocked)
+			local room = ok("skills_get").supportRoom.dexterity
+			assert.are.equals(3, room)
+			local names = { "Ballistics", "Deliberation", "Amplification", "Swift Affliction II" }
+			local function trying(count)
+				local list = { }
+				for i = 1, count do
+					list[i] = support(names[i])
+				end
+				return ok("simulate", { groups = list })
+			end
+			assert.is_nil(trying(room).blocked)
+			assert.are.same({ supportsNeed("Dexterity", 20, 15) }, trying(room + 1).blocked)
+		end)
+
+		it("names a support the skill has twice", function()
+			fireball("Elemental Focus")
+			assert.is_true(contains(ok("simulate", { groups = { support("Elemental Focus") } }).blocked,
+				"Fireball has Elemental Focus twice; a skill can have it once."))
+			assert.is_true(contains(ok("simulate", { groups = { support("Magnified Area I"), support("Magnified Area II") } }).blocked,
+				"Fireball has two supports of one category, Magnified Area I and Magnified Area II."))
+		end)
+
+		it("counts the skill groups an anoint makes room for", function()
+			local groups = { }
+			for i = 1, 11 do
+				groups[i] = { action = "add", gems = { { name = "Fireball", level = 1 } } }
+			end
+			local amulet = "Rarity: RARE\nTest Charm\nSolar Amulet\nImplicits: 1\n{enchant}Allocates Augmented Flesh\n+10 to maximum Life"
+			assert.is_true(contains(ok("simulate", { groups = groups }).blocked, "11 skill gem groups; the character can have 9."))
+			local anointed = ok("simulate", { groups = groups, equip = { text = amulet, slot = "Amulet" } })
+			assert.is_nil(tostring(table.concat(anointed.blocked or { }, " ")):match("skill gem groups"))
+			table.insert(groups, groups[1])
+			assert.is_true(contains(ok("simulate", { groups = groups, equip = { text = amulet, slot = "Amulet" } }).blocked,
+				"12 skill gem groups; the character can have 11."))
+		end)
+
+		it("blocks an item and a gem above the character's level, and counts what the item itself brings", function()
+			local result = ok("simulate", { equip = { text = HELM, slot = "Helmet" },
+				groups = { { action = "add", gems = { { name = "Fireball", level = 20 } } } } })
+			assert.is_true(contains(result.blocked, "Test Helm, Soldier Greathelm in Helmet needs character level 12; the character is level 1."))
+			assert.is_true(contains(result.blocked, "Fireball needs character level 90 at gem level 20; the character is level 1."))
+			build.characterLevelAutoMode = false
+			build.characterLevel = 90
+			frame()
+			assert.are.same({ "You do not meet the Strength requirement of Test Helm, Soldier Greathelm (19 needed, 7 there)." },
+				ok("simulate", { equip = { text = HELM, slot = "Helmet" } }).blocked)
+			local strong = ok("simulate", { equip = { text = HELM .. "\n+20 to Strength", slot = "Helmet" } })
+			assert.is_nil(strong.blocked)
+			assert.is_nil(strong.alreadyBlocked)
+		end)
+
+		it("blocks a second jewel or rune limited to one, leaving the open build's own warnings", function()
+			build.spec:AllocNode(build.spec.nodes[60735])
+			build.spec:AllocNode(build.spec.nodes[7960])
+			local jewel = "Rarity: UNIQUE\nTest Stone\nSapphire\nLimited to: 1\nImplicits: 0\n+5 to maximum Life"
+			equip(jewel, "Jewel 60735")
+			local result = ok("simulate", { equip = { text = jewel, slot = "Jewel 7960" } })
+			assert.are.same({ "2 Test Stone jewels are socketed; at most 1." }, result.blocked)
+			local function runed(name, base)
+				return "Rarity: RARE\n" .. name .. "\n" .. base .. "\nSockets: S\nRune: Astrid's Creativity\nImplicits: 0\n+10 to maximum Life"
+			end
+			equip(runed("Test Helm", "Rusted Greathelm"), "Helmet")
+			local warnings = copyTable(build.calcsTab.mainEnv.itemWarnings)
+			result = ok("simulate", { equip = { text = runed("Test Plate", "Rusted Cuirass"), slot = "Body Armour" } })
+			assert.are.same({ "2 of the limited rune Astrid's Creativity are socketed; at most 1." }, result.blocked)
+			assert.are.same(warnings, build.calcsTab.mainEnv.itemWarnings)
+		end)
+
+		it("says why the game would not have the item put in, naming it", function()
+			local ring = "Rarity: RARE\nTest Loop\nRuby Ring\nImplicits: 0\n+80 to maximum Life\n+100 to maximum Mana\n"
+				.. "+10 to Strength\n+10 to Dexterity\n+10 to Intelligence\n+20% to Cold Resistance"
+			local result = ok("simulate", { equip = { text = ring, slot = "Ring 1" } })
+			assert.are.equals(2, #result.blocked)
+			assert.are.equals("Test Loop, Ruby Ring in Ring 1 needs character level 8; the character is level 1.", result.blocked[1])
+			assert.is_truthy(result.blocked[2]:find("Test Loop, Ruby Ring: 4 suffixes, at most 3: ", 1, true), result.blocked[2])
+		end)
+
+		it("leaves the build as it was, also after the tools that only read", function()
+			fireball("Elemental Focus")
+			equip(RING, "Ring 1")
+			markSaved()
+			local function trace()
+				local skills, items = build.skillsTab, build.itemsTab
+				return { build:SaveDB("code"), build.outputRevision, #skills.undo, #skills.redo, #items.undo, #items.redo, build.modFlag or false }
+			end
+			local before = trace()
+			ok("items_get")
+			ok("skills_get")
+			ok("items_db_search", { slot = "Ring", search = "the" })
+			ok("simulate", { equip = { text = HELM, slot = "Helmet" }, groups = { support("Unleash") } })
+			local answer
+			registry.tools.call(registry.tools.find("skills_rank_supports"), { group = 1, search = "fire" }, function(result)
+				answer = result
+			end)
+			while not answer do
+				registry:OnFrame()
+			end
+			assert.are.same(before, trace())
+		end)
+
+		it("blocks a charm the belt has no room for when it is turned on", function()
+			equip(BELT, "Belt")
+			equip("New Item\nRuby Charm", "Charm 1")
+			equip("New Item\nSapphire Charm", "Charm 2")
+			build.itemsTab.slots["Charm 1"].controls.activate.changeFunc(true)
+			frame()
+			assert.are.same({ "2 charms are active; the belt has room for 1." }, ok("simulate", { toggle = { "Charm 2" } }).blocked)
 		end)
 	end)
 

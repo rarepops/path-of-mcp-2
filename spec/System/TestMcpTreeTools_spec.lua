@@ -1621,7 +1621,7 @@ describe("MCP tree tools", function()
 	describe("tree_plan", function()
 		before_each(function()
 			registry = McpTools.New({ })
-			for _, name in ipairs({ "Goals", "Items", "Tree", "Config", "Skills", "Calcs" }) do
+			for _, name in ipairs({ "Goals", "Rules", "Items", "Tree", "Config", "Skills", "Calcs" }) do
 				assert.is_true(registry:Load(name, function(T)
 					LoadModule("Modules/McpTools/" .. name, T)
 				end))

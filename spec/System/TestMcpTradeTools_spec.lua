@@ -104,7 +104,7 @@ end
 describe("MCP trade tools", function()
 	before_each(function()
 		registry = McpTools.New()
-		for _, name in ipairs({ "Goals", "Trade" }) do
+		for _, name in ipairs({ "Goals", "Rules", "Trade" }) do
 			assert.is_true(registry:Load(name, function(T)
 				LoadModule("Modules/McpTools/" .. name, T)
 			end))
@@ -523,6 +523,35 @@ describe("MCP trade tools", function()
 			end
 			return list
 		end
+
+		it("says for each listing the level the character lacks for it now", function()
+			loadGrimPillars()
+			logIn()
+			build.characterLevelAutoMode = false
+			build.characterLevel = 1
+			build.buildFlag = true
+			runCallback("OnFrame")
+			-- The level the trade site says each listing needs, by its seller
+			local levels = { }
+			for _, entry in ipairs(LISTINGS) do
+				for _, requirement in ipairs(entry.item.requirements or { }) do
+					if requirement.name == "Level" then
+						levels[entry.listing.account.name] = tonumber(requirement.values[1][1])
+					end
+				end
+			end
+			local blocked = 0
+			for _, listing in ipairs(ok("trade_search", { slot = "Ring 1", league = "Forbidden Rites" }).listings) do
+				local level = levels[listing.seller]
+				if level then
+					assert.are.same({ "Needs character level " .. level .. "; the character is level 1." }, listing.blocked)
+					blocked = blocked + 1
+				else
+					assert.is_nil(listing.blocked)
+				end
+			end
+			assert.is_true(blocked > 10)
+		end)
 
 		it("runs the Trader's weighted search and measures every listing on the build", function()
 			loadGrimPillars()

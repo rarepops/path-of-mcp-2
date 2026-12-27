@@ -75,7 +75,7 @@ local INSTRUCTIONS = t_concat({
 	"All numbers come from Path of Building's own calculations for the open build.",
 	"Start with app_status, and read the open build with build_stats before changing anything.",
 	"Changes made here show in the window and mark the build as unsaved; the server never saves the build on its own, but keeps safety copies of it, before changes and every few minutes.",
-	"To go back to an earlier state, list them with builds_list (folder 'MCP safety copies/<the build's folder and name>/', or 'MCP safety copies/(not saved yet)/<its name>/' for a build without a file) and open one with build_open.",
+	"To go back to an earlier state, open a safety copy with build_open; builds_list lists them in 'MCP safety copies/<the build's folder and name>/', or '.../(not saved yet)/<name>/' for a build without a file.",
 	"Never discard the user's unsaved work unless they agreed.",
 	"For the Configuration tab (enemy, buffs, conditions, configuration sets, custom modifiers), read it with config_get first and give config_set the var names it lists.",
 	"For skills and gems, read the Skills tab with skills_get first; skills_rank_supports answers after a few seconds, while the window keeps working.",
@@ -85,6 +85,7 @@ local INSTRUCTIONS = t_concat({
 	"To compare the open build with another (a guide, a saved build, a copy of itself), add it with compare_set and read the differences with compare_get.",
 	"import_character imports the user's own characters once they signed in on the Import/Export tab; only the user can sign in.",
 	"To see what an item, a rune, flasks or charms, passives, gems or Configuration options would change before changing anything, use simulate; to see how a number is made, read the Calcs tab with calcs_breakdown and break a cell down with its 'stat'.",
+	"What stands under 'blocked' cannot be done in the game: never recommend it, but say what is missing; try your suggestions together in one simulate.",
 	"To find out what to look for in a slot, or which slot to upgrade first, use items_wishlist (before trade_search).",
 	"For the trade site, trade_query builds the Items tab Trader's weighted search for a slot, trade_search runs a search and measures the listings on the build, and trade_price prices an item pasted from the game; the trade site allows few searches, so search only when the user asks.",
 	"For loadouts (a tree, an item set, a skill set and a configuration set that go together), read them with loadouts_get; loadouts_set switches loadouts and creates, copies, renames and deletes them as the Manage dialog does.",
@@ -196,7 +197,8 @@ local PROMPTS = {
 					.. "comes from, read it with calcs_breakdown.",
 				"5. Look for the changes that would help most: tree_plan for the next passive points, tree_node_power for "
 					.. "single passives, skills_rank_supports for gems, items_db_search for uniques. Measure every change with "
-					.. "simulate before recommending it, and quote the numbers it returns; never estimate them.",
+					.. "simulate before recommending it, and quote the numbers it returns; never estimate them. Never recommend what "
+					.. "stands under 'blocked', and try your suggestions together in one simulate.",
 				"6. Do not change the build unless the user asks. If they do, say what changed; nothing is saved until build_save.",
 				"",
 				LANGUAGE,
@@ -232,8 +234,8 @@ local PROMPTS = {
 					.. (args.budget and " (pass the budget as 'maxPrice' and 'maxPriceCurrency')" or "")
 					.. ". It needs Path of Building logged in to Path of Exile, and the trade site allows few searches: "
 					.. (args.budget and "search once per slot." or "search only if the user agrees."),
-				"4. Measure every candidate with simulate in that slot and rank them by the change it measures, with unmet "
-					.. "attribute requirements and prices. Quote the numbers; never estimate them.",
+				"4. Measure every candidate with simulate in that slot and rank them by the change it measures, with prices; never "
+					.. "recommend what stands under 'blocked', but say what is missing. Quote the numbers; never estimate them.",
 				"5. Equip one with items_set only if the user asks. Nothing is bought: give the trade listing for the user to buy.",
 				"",
 				LANGUAGE,
@@ -405,21 +407,6 @@ local function statChanges(build, base, output)
 	return lines
 end
 
--- The side bar's warnings about attribute requirements a calculation does not meet, in its own words
--- (the Strength, Dexterity and Intelligence Required stats' warnings).
-local function unmetRequirements(build, output)
-	local lines = { }
-	for _, statData in ipairs(build.displayStats) do
-		if statData.stat and statData.stat:match("^Req%a+$") and statData.warnFunc and statData.condFunc then
-			local value = output[statData.stat]
-			if value and statData.condFunc(value, output) then
-				t_insert(lines, statData.warnFunc(value, output))
-			end
-		end
-	end
-	return McpProtocol.Array(lines)
-end
-
 -- The helpers tool files receive as T.
 function Registry:Helpers()
 	local registry = self
@@ -439,8 +426,6 @@ function Registry:Helpers()
 	T.TooltipLines = tooltipLines
 	--- The side bar stats that differ from base to output, as Path of Building's comparison tooltips word them.
 	T.StatChanges = statChanges
-	--- The side bar's warnings about attribute requirements output does not meet, in its own words.
-	T.UnmetRequirements = unmetRequirements
 
 	--- The set managers' name boxes (configuration, skill and item sets) take at most this many bytes.
 	T.SET_TITLE_LIMIT = 100
@@ -857,7 +842,7 @@ end
 
 -- The tool files, one per area of the window (Modules/McpTools/<name>.lua).
 -- Each one loads on its own: a file that fails does not take the others down.
-local TOOL_FILES = { "Goals", "Build", "Config", "Skills", "Items", "Tree",
+local TOOL_FILES = { "Goals", "Rules", "Build", "Config", "Skills", "Items", "Tree",
 	"Compare",
 	"Import",
 	"Calcs",

@@ -174,16 +174,16 @@ The tools of Path of Building's server. The connector adds one of its own, `app_
 | `build_edit` | Level and level mode, class and ascendancy, notes |
 | `loadouts_get` | The loadouts the top bar's Loadouts dropdown lists, each with the tree, item set, skill set and configuration set it switches to; the active loadout and the active tree and sets; the trees and sets in no loadout |
 | `loadouts_set` | Switch loadouts as the dropdown does (with the side bar stats that moved); create, copy, rename and delete loadouts and make one from four chosen sets, as the Manage dialog does; sync the list |
-| `skills_get` | Skill groups and their gems in the active skill set, as the Skills tab shows them (weapon sets, groups Path of Building adds itself, why a gem does nothing), the skill sets, the main skill as the side bar shows it, and the limits Path of Building only warns about; one group's tooltip text on request |
-| `skills_set` | Add, edit (label, enabled, Full DPS, weapon sets, position) and delete skill groups; add, edit and delete their gems; pick the main skill as the side bar does; switch, create, copy, rename and delete skill sets; set, group and gem changes are all checked before any is made |
-| `skills_rank_supports` | The gems that would most improve a skill group, as the gem selector's Sort by DPS works them out, by any of its stats; spread over frames so the window keeps responding |
+| `skills_get` | Skill groups and their gems in the active skill set, as the Skills tab shows them (weapon sets, groups Path of Building adds itself, why a gem does nothing), the skill sets, the main skill as the side bar shows it, and the limits Path of Building only warns about; one group's tooltip text on request; how many more supports of each attribute the character can take |
+| `skills_set` | Add, edit (label, enabled, Full DPS, weapon sets, position) and delete skill groups; add, edit and delete their gems; pick the main skill as the side bar does; switch, create, copy, rename and delete skill sets; set, group and gem changes are all checked before any is made; what the game would not allow afterwards is said (`blocked`, `alreadyBlocked`) |
+| `skills_rank_supports` | The gems that would most improve a skill group, as the gem selector's Sort by DPS works them out, by any of its stats; spread over frames so the window keeps responding; each with its attribute, and why it cannot be added (`blocked`), those that can first; a skill with 5 supports needs the one to replace |
 | `skills_minions` | The spectre and beast libraries (*Manage Spectres...* / *Manage Beasts...*): list the build's spectres and beasts; search the monsters a library offers with its filters (search text in names or skills, monster types, Show All, sort) and what it shows per monster (its tooltip and the stats panel at a gem level); add and remove monsters as the dialog's buttons and Save do |
 | `config_get` | Configuration options that differ from their default, a search, or every option; whether the window shows each one for this build; configuration sets and custom modifier groups |
 | `config_set` | Change Configuration options, by var or label, or put them back to their default; wrong values are rejected one by one, with the reason. Switch, create, copy, rename and delete configuration sets. Add, edit, enable or disable, rename and delete custom modifier groups, with the lines Path of Building does not recognise |
-| `items_get` | The Items tab as it shows in the active item set: each slot's item (sockets, runes, mod lines as the tooltip shows them, flasks and charms on or off, the charms past the belt's limit), the empty slots, both weapon sets, the character's rune slots, the item sets, and the build's other items in pages; on request one item's text, its variant dropdowns, or its tooltip with what equipping it changes |
-| `items_set` | Add, equip, unequip, edit (runes, sockets, quality, variants, catalyst, or a whole new text) and delete items, turn flasks and charms on or off, choose the character's runes; switch, create, copy, rename and delete item sets; show Weapon Set I or II; every change is checked before any is made |
-| `items_db_search` | Path of Building's uniques or rare templates with the Items tab's list filters, sorted by name or by a stat as the list's Sort by works it out (spread over frames so the window keeps responding); one item's text or variant dropdowns |
-| `items_craft` | The Items tab's crafting, returning the item's text with nothing in the build changed: *Craft item...*'s base types and bases, a new item of a base; a crafted item's prefix and suffix dropdowns by tier and roll; *Add modifier...* (Prefix, Suffix, Essence, Desecrated, Rune-Influenced, Emotion, a custom line); *Anoint...*; from item text or a slot's item, each option list in pages and sorted by a stat as the dialogs' Sort by does (spread over frames so the window keeps responding) |
+| `items_get` | The Items tab as it shows in the active item set: each slot's item (sockets, runes, mod lines as the tooltip shows them, flasks and charms on or off, the charms past the belt's limit), the empty slots, both weapon sets, the character's rune slots, the item sets, and the build's other items in pages; on request one item's text, its variant dropdowns, or its tooltip with what equipping it changes; crafted, desecrated and fractured lines marked, and the free prefixes and suffixes of magic and rare items |
+| `items_set` | Add, equip, unequip, edit (runes, sockets, quality, variants, catalyst, or a whole new text) and delete items, turn flasks and charms on or off, choose the character's runes; switch, create, copy, rename and delete item sets; show Weapon Set I or II; every change is checked before any is made; what the game would not allow afterwards is said (`blocked`, `alreadyBlocked`) |
+| `items_db_search` | Path of Building's uniques or rare templates with the Items tab's list filters, sorted by name or by a stat as the list's Sort by works it out (spread over frames so the window keeps responding); one item's text or variant dropdowns; each item says what level and attributes the character lacks for it |
+| `items_craft` | The Items tab's crafting, returning the item's text with nothing in the build changed: *Craft item...*'s base types and bases, a new item of a base; a crafted item's prefix and suffix dropdowns by tier and roll; *Add modifier...* (Prefix, Suffix, Essence, Desecrated, Rune-Influenced, Emotion, a custom line); *Anoint...*; from item text or a slot's item, each option list in pages and sorted by a stat as the dialogs' Sort by does (spread over frames so the window keeps responding); what the game would not allow is said (`blocked`), and those options come last |
 | `items_wishlist` | What to look for in a slot, and which slot to upgrade first: the rare item whose modifiers gain the most on the goals (the Trader's stat weights), with what the build has and needs priced in; what each modifier gives, the next best ones and the best rolls, for one slot or every gear slot and jewel socket; nothing in the build changes |
 | `tree_get` | The active passive tree as the Tree tab shows it: class, ascendancy and version, the top bar's point counter (passives, Weapon Set 1 and 2, and 3 when the build has it, ascendancy) with Path of Building's point warnings, keystones, notables, ascendancy passives, quest rewards, the passives in each weapon set, the attribute nodes by the attribute chosen, the choice made on passives with choices, the allocated jewel sockets with their jewel, the passives items grant (anoints and other "Allocates" lines, with the item and slot), and the tree list; every allocated passive in pages on request |
 | `tree_search` | The Tree tab's search, without touching its search box: each passive's stats, whether it is allocated and in which weapon set, the points needed to reach it, the attributes an attribute node offers, the choices a passive with choices offers and the one made |
@@ -197,10 +197,10 @@ The tools of Path of Building's server. The connector adds one of its own, `app_
 | `party_get` | The Party tab: for each destination (party member stats, auras, curses, warcries, links, enemy conditions and modifiers) the lines in its box and what is in effect, each aura, curse, warcry and link with its effect; whether anything is in effect; boxes with text that is not in effect, and effects still on with their box empty; whether the open build has Export Support on and what it then exports; box text on request |
 | `party_set` | Import a party member's build (a code, a link or a saved build exported with Export Support) into a destination, replacing or appending; clear a destination; replace a box's text; Disable Party Effects and Rebuild All; turn the open build's Export Support on or off |
 | `import_character` | List the characters of the Path of Exile account Path of Building is signed in to, and import one into the open build through the Import/Export tab |
-| `simulate` | What a change would do, without making it: one item in a slot (or a slot emptied) or one character rune, flasks and charms turned on or off, passives removed and allocated, gems and skill groups, Configuration options; measured by the main skill or another one; the side bar stats that change, as Path of Building's tooltips word them, the requirement warnings afterwards, and raw numbers before and after |
+| `simulate` | What a change would do, without making it: one item in a slot (or a slot emptied) or one character rune, flasks and charms turned on or off, passives removed and allocated, gems and skill groups, Configuration options; measured by the main skill or another one; the side bar stats that change, as Path of Building's tooltips word them, what the game would not allow afterwards (`blocked`, `alreadyBlocked`), and raw numbers before and after |
 | `calcs_breakdown` | The Calcs tab's cells with the values it shows, for the skill, mode and actor it details or another chosen for the call; one cell's breakdown, as hovering it shows it (the formula's lines, the tables of modifiers with their source, items, damage types) |
 | `trade_query` | The weighted trade search the Items tab's Trader ("Find best") builds for a slot, a jewel socket or one of its unique rows, with the Query Options dialog's choices and the stat weights: the query, the weighted stats in readable form and the trade site link (spread over frames so the window keeps responding) |
-| `trade_search` | Runs that search, a trade search link or a ready query on the trade site and measures every listing on the build as the Trader does: prices as listed and in exalted and divine orbs, when listed, the score per weighted stat, the seller's whisper or a link, and the item text to equip |
+| `trade_search` | Runs that search, a trade search link or a ready query on the trade site and measures every listing on the build as the Trader does: prices as listed and in exalted and divine orbs, when listed, the score per weighted stat, the seller's whisper or a link, and the item text to equip; each listing says what level and attributes the character lacks for it |
 | `trade_price` | Prices an item pasted from the game (Ctrl+Alt+C) for selling it, no build needed: comparable listings of the last 3 days, searched looser or tighter (at most 3 searches), summed up as quick sale, fair and ceiling prices with a confidence; bulk items (currency, runes, gems) from the Currency Exchange |
 
 The build file tools work through Path of Building's own paths: `build_export_planner` and `build_import_planner` through
@@ -291,7 +291,8 @@ changes made by hand; the main skill, as in the side bar, has no undo.
   a group in other weapon sets than asked (a skill that reserves Spirit goes in every set), the result says so. Weapon
   set 3 is there only when the build has "Gain an additional Weapon Set", as the window shows its checkbox.
 - Limits Path of Building only warns about (more than 5 supports in a group, lineage supports, more skill groups than
-  allowed) are allowed, as in the window, and listed in the result.
+  allowed) are allowed, as in the window, and listed in the result, under `blocked` too (see [What the game does not
+  allow](#what-the-game-does-not-allow)).
 - The set action and every group and gem change are checked before any is made. The main skill choices follow each other
   (each list depends on the ones above it), so they are made one by one and put back if one is not offered. In a call that
   also changes skill sets or groups, only the main group can be chosen, by its position.
@@ -300,7 +301,9 @@ changes made by hand; the main skill, as in the side bar, has no undo.
   stats that moved. `skills_get` reads the rest. Measured on the Grim Pillars build: 0.3 to 0.9 KB, the whole tab 4.6 KB.
 - `skills_rank_supports` calculates the build once per candidate (100 to 300 of them), a few per frame, so the window keeps
   responding; it takes a few seconds. If the build changes meanwhile, it stops and says to run it again. It leaves the
-  build as it was.
+  build as it was. A candidate the game would not allow says why (`blocked`): no room for its attribute, Spirit or a
+  level the character lacks, a support of its category in the skill already, or a lineage support in use as often as it
+  may be. Those come last. A skill with 5 supports is ranked only with `gem`, the support to replace.
 
 `skills_minions` opens the spectre or beast library as the *Manage Spectres...* and *Manage Beasts...* buttons do, works its
 controls (search box and mode, monster type check boxes, Show All, sort dropdown, Gem Level box, Add, Remove, Save) and
@@ -344,7 +347,7 @@ Items tab, one at a time, as changes made by hand.
 - Only slots the window shows and lets the item into are used: Ring 3 without the extra ring slot, a jewel socket whose
   passive or item is not there, another weapon set, or a slot that does not take the item is refused, naming the slots it
   goes in. Equipping without a slot takes the first empty one that fits, outside the passive tree. Requirements the build
-  does not meet are allowed and listed, as in the window.
+  does not meet are allowed, as in the window, and listed under `blocked` with what else the game would not allow.
 - Edits go through the editor's own controls, only where the editor shows them for that item (the runes its sockets offer,
   a catalyst only on amulets, rings and jewels with crafted or tagged mods); a whole new text replaces the item and keeps its id and slots. An edited
   item changes in every item set that uses it, as Save does, and the result names them. The item the user has open in the
@@ -386,6 +389,10 @@ nothing in the build or the Items tab changes. Try the item with `simulate` and 
   items that are not crafted, Essence, Desecrated and Rune-Influenced where the base has them, Emotion for jewels, Custom).
   `anoint` takes a notable of the anoint list, in the anoint slots the editor shows (*Anoint 2...* to *4...* only where the
   item allows them and the one before is taken), or removes one; it says when the notable is already allocated or anointed.
+- What the game would not allow is under `blocked`, at the top for what holds whatever is chosen and on each option it
+  holds for; those come last. The item is made all the same, as the window makes it, with what is wrong with it. A line
+  added from an essence is marked as a crafted modifier, and a Lesser, plain or Greater essence turns a magic item rare.
+  An option that would take a modifier off first (a Perfect or corrupted essence, desecrating a full item) says so.
 - An unknown base, item, slot, source, modifier or notable is refused with close names; a slot that does not take the item
   is refused too.
 - Left without a choice, an action lists its options, 25 at a time (up to 100), narrowed by `search`. `sort_by` orders them
@@ -553,6 +560,9 @@ tooltips show, and nothing in the build or the window changes.
   leave. Options are set as the Configuration tab's tooltips set them, then put back.
 - Gems and skill groups are taken and checked as `skills_set` takes them (`groups`) and reported as it reports them. They
   are changed on a copy of the Skills tab, and the whole build is calculated with that copy, as after a change.
+- `blocked` is what the changes add or make worse of what the game would not allow, and `alreadyBlocked` what the build
+  did not meet before them and still does not. Ask about a set of changes in one call: three supports can each fit and
+  not fit together.
 - `mainSkill` measures by another group, active skill, stat set or part, before and after, without switching to it; alone
   with `fields`, it reads another skill's numbers. With `groups`, "before" is that group without the changes, or, when the
   changes add it, the build as it is.
@@ -580,6 +590,7 @@ own choices, results and the build's saved trade weights are left as they are.
   meanwhile, it stops and says to run it again. A slot the Trader cannot weight (flasks, charms) is refused with its reason,
   and so is a choice the dialog does not offer for the slot (`minWard`, the minimum Runic Ward, is for armour, shields and
   foci).
+- `trade_search` says for each listing the level and attributes the character lacks for it now (`blocked`).
 - `trade_search` measures each listing on the build with the Trader's own code, on a stand-in for it, a few per frame. Its
   listings come 20 at a time (`offset` pages through the same search for 15 minutes without asking the site again); one
   call fetches at most 5 pages of 10. Prices are converted with the Currency Exchange rates the Trader uses, which have
@@ -612,6 +623,29 @@ time (up to 100), `compare_get` the Calcs rows 50 at a time (up to 200) and the 
 200), `compare_power` its rows 25 at a time (up to 100), `import_character` the characters 50 at a time (up to 200), `build_import_planner` the .build files 50 at a time (up to 100), and
 `calcs_breakdown` the Calcs tab's cells 50 at a time (up to 200; real builds have 240 to 330), and `trade_search` its
 listings 20 at a time (up to 50).
+
+## What the game does not allow
+
+The tools say under `blocked`, in short sentences, what the game would not allow, so that a client does not advise it.
+Only what is certain is said: what cannot be known for sure is left unsaid.
+
+- Items (magic and rare): no more prefixes, suffixes or modifiers in all than the item can have; one crafted modifier,
+  and what the item's own lines allow on top (the rune Astrid's Creativity); one modifier of a group; no modifier above
+  the item level (fractured, crafted and desecrated ones apart); a corrupted, mirrored or sanctified item cannot be
+  crafted on; a desecrated item cannot be desecrated again.
+- Essences: Lesser, plain and Greater ones work on magic items and make them rare; Perfect ones and the corrupted ones
+  work on rare items and take a random modifier off first.
+- Skills: at most 5 support gems in a skill; one support of a category in a skill; each support needs 5 of its
+  attribute, added up over the whole character; only as many lineage supports and skill groups as the character can
+  have.
+- The character: the level and attributes gems and items need; no more Spirit, Mana or Life reserved than there is; only
+  as many charms as the belt has room for; jewels and runes with a limit.
+
+The rules are the game's own help texts, which Path of Building carries (`src/Data/KeywordPopups.lua`), and the warnings
+of its calculation; which items an essence works on, and that it can make a magic item rare, come from the item texts on
+poe2db and the wiki. Not checked: how many support sockets a gem has, what currency the player owns, Kalguuran supports
+(Path of Building does not mark them), supports with global benefits in several persistent skills, rolls the game could
+not give, and lines pasted without their marks beyond what is certain about them.
 
 ## Prompts
 
@@ -691,6 +725,8 @@ Call `ctx:Changed()` after changing the build: the framework marks it unsaved, r
 stats that changed. Measure the tool's results on real builds before setting `maxBytes`, and page long lists with `T.Page`.
 A tool that needs another tab's checks gets them through `T` from that tab's file (`simulate` uses `T.SimulateItems`,
 `T.SimulatePassives`, `T.SimulateSkills` and `T.SimulateConfig`), and its file loads after those files.
+What the game would not allow is in `Rules.lua`, which loads after `Goals.lua`: `T.ItemBlocked(item)` for an item as it
+stands, and `T.Problems` for a build as calculated, whose lists before and after a change `T.NewProblems` compares.
 What the tools that advise on upgrades aim for is in `Goals.lua`, which loads first: `T.StatWeights(tradeQuery, given)`
 gives the stat weights to go by, as `trade_query` takes them, and `T.Goals(weights, base)` scores calculator outputs
 beside `base`, at the prices `items_wishlist` uses.

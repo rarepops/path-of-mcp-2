@@ -150,9 +150,11 @@ describe("MCP items tools", function()
 		newBuild()
 		build.AddStatComparesToTooltip = addStatComparesToTooltip
 		registry = McpTools.New({ })
-		assert.is_true(registry:Load("Items", function(T)
-			LoadModule("Modules/McpTools/Items", T)
-		end))
+		for _, name in ipairs({ "Rules", "Items" }) do
+			assert.is_true(registry:Load(name, function(T)
+				LoadModule("Modules/McpTools/" .. name, T)
+			end))
+		end
 	end)
 
 	after_each(function()
@@ -196,10 +198,28 @@ describe("MCP items tools", function()
 				runeSockets = 1,
 				runes = { "Idol of Eeshta" },
 				runeMods = { "15% increased Cost Efficiency", "Bonded: Meta Skills have 15% increased Reservation Efficiency" },
-				explicitMods = { "+61 to maximum Energy Shield", "71% increased Energy Shield", "+37 to maximum Life", "+32 to maximum Mana",
+				explicitMods = { "+61 to maximum Energy Shield (desecrated)", "71% increased Energy Shield", "+37 to maximum Life", "+32 to maximum Mana",
 					"32% increased Critical Hit Chance", "+35 to Intelligence", "+23% to Lightning Resistance" },
 			}, described)
 			assert.is_false(contains(result.emptySlots, "Helmet"))
+		end)
+
+		it("marks crafted, desecrated and fractured lines once, and says how many prefixes and suffixes are free", function()
+			equip("Rarity: RARE\nTest Loop\nRuby Ring\nImplicits: 0\n{fractured}+100 to maximum Mana\n{crafted}+20% to Fire Resistance\n"
+				.. "+10 to Strength (crafted)\n+10 to Dexterity (desecrated)", "Ring 1")
+			equip("Rarity: MAGIC\nRuby Ring\nImplicits: 0\n+100 to maximum Mana", "Ring 2")
+			equip("Rarity: RARE\nTest Pendant\nCrimson Amulet\nImplicits: 0\n+80 to maximum Life\nNearby enemies are confused", "Amulet")
+			local result = ok("items_get")
+			local ring = find(result.equipped, "Ring 1")
+			assert.are.same({ "+100 to maximum Mana (fractured)", "+20% to Fire Resistance (crafted)", "+10 to Strength (crafted)",
+				"+10 to Dexterity (desecrated)" }, ring.explicitMods)
+			assert.are.same({ 2, 0 }, { ring.freePrefixes, ring.freeSuffixes })
+			local magic = find(result.equipped, "Ring 2")
+			assert.are.same({ 0, 1 }, { magic.freePrefixes, magic.freeSuffixes })
+			-- A line of unknown kind: nothing is said of what is free
+			local amulet = find(result.equipped, "Amulet")
+			assert.is_nil(amulet.freePrefixes)
+			assert.is_nil(amulet.freeSuffixes)
 		end)
 
 		it("lists both weapon sets' items, marking those of the set the window does not show", function()
@@ -497,12 +517,33 @@ describe("MCP items tools", function()
 			assert.are.same({ "+5 to Strength" }, added.enchantMods)
 		end)
 
-		it("says which requirements the build does not meet, and what Path of Building took out on its own", function()
+		it("says what the character lacks for what it equips, and what Path of Building took out on its own", function()
 			equip("New Item\nTwig Focus", "Weapon 2")
 			local result = ok("items_set", change({ action = "equip", text = "New Item\nRazor Quarterstaff\nLevelReq: 90", slot = "Weapon 1" }))
-			assert.is_truthy(result.changes[1].unmetRequirements[1]:find("Level 90", 1, true), result.changes[1].unmetRequirements[1])
+			assert.is_true(contains(result.blocked, "New Item, Razor Quarterstaff in Weapon 1 needs character level 90; the character is level 1."))
 			assert.is_truthy(result.notes[1]:find("out of Weapon 2", 1, true), result.notes[1])
 			assert.is_true(find(result.changedSlots, "Weapon 2").empty)
+		end)
+
+		it("says why the game would not have an item it adds, equips or edits, and what the build lacked before", function()
+			local ring = "Rarity: RARE\nTest Loop\nRuby Ring\nImplicits: 0\n+80 to maximum Life\n+100 to maximum Mana\n+10 to Strength\n"
+				.. "+10 to Dexterity\n+10 to Intelligence\n+20% to Cold Resistance"
+			local suffixes = "Test Loop, Ruby Ring: 4 suffixes, at most 3: "
+			local level = "Test Loop, Ruby Ring in Ring 1 needs character level 8; the character is level 1."
+			local result = ok("items_set", change({ action = "add", text = ring }))
+			assert.are.equals(1, #result.blocked)
+			assert.is_truthy(result.blocked[1]:find(suffixes, 1, true), result.blocked[1])
+			result = ok("items_set", change({ action = "equip", item = "Test Loop, Ruby Ring", slot = "Ring 1" }))
+			assert.are.equals(2, #result.blocked)
+			assert.are.equals(level, result.blocked[1])
+			assert.is_truthy(result.blocked[2]:find(suffixes, 1, true), result.blocked[2])
+			result = ok("items_set", change({ action = "equip", text = "New Item\nIron Ring", slot = "Ring 2" }))
+			assert.is_nil(result.blocked)
+			assert.are.same({ level }, result.alreadyBlocked)
+			result = ok("items_set", change({ action = "edit", item = "Test Loop, Ruby Ring", text = (ring:gsub("80", "90")) }))
+			assert.are.equals(1, #result.blocked)
+			assert.is_truthy(result.blocked[1]:find(suffixes, 1, true), result.blocked[1])
+			assert.are.same({ level }, result.alreadyBlocked)
 		end)
 
 		it("deletes an item from the build as the item list's Delete does, saying where it was used", function()
@@ -615,7 +656,8 @@ describe("MCP items tools", function()
 			equip("New Item\nIron Ring", "Ring 1")
 			equip(BELT)
 			local result = ok("items_set", change({ action = "equip", text = "Rarity: RARE\nTest Loop\nRuby Ring\nImplicits: 0\n+20 to maximum Life", slot = "Ring 2" }))
-			assert.are.same({ "changedSlots", "changes", "itemSet", "statChanges", "weaponSet" }, keys(result))
+			-- The level 1 character lacks the level of the ring it puts on, and of the helmet it wore already
+			assert.are.same({ "alreadyBlocked", "blocked", "changedSlots", "changes", "itemSet", "statChanges", "weaponSet" }, keys(result))
 			assert.are.same({ find(ok("items_get").equipped, "Ring 2") }, result.changedSlots)
 			assert.are.same({ "+20 to maximum Life" }, result.changedSlots[1].explicitMods)
 		end)
@@ -1174,6 +1216,36 @@ describe("MCP items tools", function()
 			end
 			assert.is_truthy(first.result, tostring(first.message))
 			assert.is_truthy(found({ slot = "Amulet", sort = "Life" }))
+		end)
+
+		it("says for each item the level and attributes the character lacks for it now", function()
+			local level = "; the character is level 1."
+			local attributes = 0
+			local result = found({ slot = "Helmet", limit = 100 })
+			for _, entry in ipairs(result.items) do
+				if entry.levelReq and entry.levelReq > 1 then
+					assert.is_true(contains(entry.blocked, "Needs character level " .. entry.levelReq .. level), entry.name)
+				end
+				local needed = main.uniqueDB.list[entry.name].requirements.strMod
+				if needed and needed > build.calcsTab.mainOutput.Str then
+					attributes = attributes + 1
+					assert.is_true(contains(entry.blocked, "Needs " .. needed .. " Strength; the character has 7."), entry.name)
+				end
+			end
+			assert.is_true(attributes > 3)
+			for _, entry in ipairs(found({ database = "rare", slot = "Helmet", limit = 100 }).items) do
+				if entry.levelReq and entry.levelReq > 1 then
+					assert.is_true(contains(entry.blocked, "Needs character level " .. entry.levelReq .. level), entry.name)
+				end
+			end
+			build.configTab.input.customMods = "+900 to all Attributes"
+			build.configTab:BuildModList()
+			build.characterLevelAutoMode = false
+			build.characterLevel = 100
+			frame()
+			for _, entry in ipairs(found({ slot = "Helmet", limit = 100 }).items) do
+				assert.is_nil(entry.blocked, entry.name)
+			end
 		end)
 
 		it("lists a database item's variant dropdowns, for items_set", function()

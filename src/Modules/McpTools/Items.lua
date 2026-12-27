@@ -5,6 +5,8 @@
 --
 local T = ...
 
+assert(T.ItemModifiers and T.ItemBlocked and T.BuildProblems, "the Items tools need the rules")
+
 local t_insert = table.insert
 local t_concat = table.concat
 local t_remove = table.remove
@@ -32,13 +34,19 @@ local function itemSets(tab)
 end
 
 -- An item's mod lines of one kind as its tooltip shows them (ItemsTab:AddItemTooltip), without
--- colour codes, saying which ones the calculation leaves out; nil when there are none.
+-- colour codes, saying which are a crafted, desecrated or fractured modifier's, as the game writes it,
+-- and which ones the calculation leaves out; nil when there are none.
 local function modLines(item, list)
 	local lines = { }
 	for _, modLine in ipairs(list or { }) do
 		local formatted = itemLib.formatModLine(modLine, false, true)
 		if formatted then
 			local line = StripEscapes(formatted)
+			for _, mark in ipairs({ "crafted", "desecrated", "fractured" }) do
+				if modLine[mark] and not line:lower():find("(" .. mark .. ")", 1, true) then
+					line = line .. " (" .. mark .. ")"
+				end
+			end
 			if modLine.disabled then
 				line = line .. " (disabled)"
 			elseif modLine.extra then
@@ -71,6 +79,7 @@ end
 
 -- An item as items_get describes it.
 local function describeItem(item)
+	local freePrefixes, freeSuffixes = T.FreeModifiers(item)
 	return {
 		id = item.id,
 		name = item.name,
@@ -85,6 +94,8 @@ local function describeItem(item)
 		runeMods = modLines(item, item.runeModLines),
 		implicitMods = modLines(item, item.implicitModLines),
 		explicitMods = modLines(item, item.explicitModLines),
+		freePrefixes = freePrefixes,
+		freeSuffixes = freeSuffixes,
 		corrupted = item.corrupted or nil,
 		sanctified = item.sanctified or nil,
 		mirrored = item.mirrored or nil,
@@ -368,7 +379,8 @@ T.Tool {
 	description = "Reads the Items tab of the open build, in the active item set: the item in each slot the window shows "
 		.. "(id, name, rarity, base, quality, rune and jewel sockets, the runes and other augments in them, and the mod lines "
 		.. "as the item's tooltip shows them: a flask's or charm's effect, enchant, rune, implicit and explicit; a line the "
-		.. "calculation leaves out ends in '(disabled)' or '(not supported by Path of Building)'), with the slot's label where "
+		.. "calculation leaves out ends in '(disabled)' or '(not supported by Path of Building)'; crafted, desecrated and "
+		.. "fractured lines say so, and magic and rare items with all modifiers known give 'freePrefixes' and 'freeSuffixes'), with the slot's label where "
 		.. "the window shows another (jewel sockets, the passive tree's 'Socket #n'), its note, and whether each flask and "
 		.. "charm is on. Also the empty slots shown, the weapon set the window shows (1, 2, or 3 with 'Gain an additional Weapon Set'; the "
 		.. "other sets' items are listed too, marked 'otherWeaponSet', and their empty slots apart), the belt's charm limit and the charms past it "
@@ -1034,6 +1046,7 @@ local ITEM_ACTIONS = {
 			-- As "Add to build" without equipping it
 			tab:AddItem(item, true)
 			itemsChanged(tab)
+			step.put = item
 			return true, { action = "add", id = item.id, name = item.name, copied = copied }
 		end,
 	},
@@ -1080,7 +1093,7 @@ local ITEM_ACTIONS = {
 			report.id, report.name = item.id, item.name
 			report.replaced = itemSummary(replaced)
 			report.alsoIn = alsoIn(tab, slot, item.id)
-			step.equipped = item
+			step.put = item
 			return true, report
 		end,
 	},
@@ -1230,6 +1243,7 @@ local ITEM_ACTIONS = {
 			if left[1] then
 				report.note = s_format("Path of Building took it out of %s: it no longer fits there.", t_concat(left, " and "))
 			end
+			step.put = changed and item or nil
 			return changed, report
 		end,
 	},
@@ -1277,29 +1291,6 @@ local function checkFields(request, where)
 			T.Fail("%s: give '%s'.", where, key)
 		end
 	end
-end
-
--- The requirements of an item the build does not meet: those its tooltip's "Requires" line marks in
--- red, as the window writes it (ItemsTab:AddItemTooltip through buildMode:AddRequirementsToTooltip).
-local function unmetRequirements(build, item)
-	local lines = { }
-	local tooltip = { }
-	function tooltip:AddLine(_, text)
-		t_insert(lines, text)
-	end
-	function tooltip:AddSeparator() end
-	local req = item.requirements
-	build:AddRequirementsToTooltip(tooltip, req.level, req.strMod, req.dexMod, req.intMod, req.str or 0, req.dex or 0, req.int or 0)
-	local unmet = { }
-	for _, line in ipairs(lines) do
-		local list = line:match("^%^x7F7F7FRequires (.*)$")
-		for part in (list and list .. "^x7F7F7F, " or ""):gmatch("(.-)%^x7F7F7F, ") do
-			if part:find(colorCodes.NEGATIVE, 1, true) then
-				t_insert(unmet, StripEscapes(part))
-			end
-		end
-	end
-	return unmet[1] and T.Array(unmet) or nil
 end
 
 -- What Path of Building did on its own after the changes: items it took out of slots they no longer
@@ -1473,8 +1464,9 @@ T.Tool {
 		.. "not take the item is refused, naming the slots it goes in. Ring 3 and the character's rune slots show only as the "
 		.. "calculation finds them, so a call that equips, unequips, edits or deletes items before them, changes the active "
 		.. "set or switches the weapon set refuses them: use a second call. The item a slot held stays in the build ('replaced'); the "
-		.. "window lets one item be in several slots ('alsoIn'). Requirements the build does not meet are allowed and listed "
-		.. "('unmetRequirements'). Every change is checked first: one wrong change refuses the whole call before anything "
+		.. "window lets one item be in several slots ('alsoIn'). What the game would not allow is done as asked and listed: "
+		.. "under 'blocked' what the call brings about, and why an item put in could not exist; under 'alreadyBlocked' what was "
+		.. "so before. Every change is checked first: one wrong change refuses the whole call before anything "
 		.. "changes. Each change can be undone with Ctrl+Z in the window. 'notes' says what Path of Building did on its own "
 		.. "(an item taken out of a slot it no longer fits). The result says only what changed, and items_get reads the rest: "
 		.. "'changedSlots' has each slot that holds something else or is in another state (a new or edited item whole, as "
@@ -1499,6 +1491,7 @@ T.Tool {
 			T.Fail("Give the changes to make ('set', 'weaponSet' or 'changes'); items_get lists the item sets, the slots and the items.")
 		end
 		local before = itemsState(build)
+		local lacked = T.BuildProblems(build)
 		-- Everything is checked before anything changes: the set action, then each change against the set it
 		-- leaves active and the changes before it.
 		local setPlan = args.set and planItemSetAction(tab, args.set)
@@ -1542,12 +1535,21 @@ T.Tool {
 			t_insert(reports, report)
 		end
 		build:ProcessBuildFlag()
+		local blocked, already = T.NewProblems(lacked, T.BuildProblems(build))
+		local seen = { }
 		for _, step in ipairs(steps) do
-			if step.equipped and step.slot.selItemId == step.equipped.id then
-				step.report.unmetRequirements = unmetRequirements(build, step.equipped)
+			-- An item a later change deletes is gone
+			local item = step.put and tab.items[step.put.id]
+			if item and not seen[item] then
+				seen[item] = true
+				for _, reason in ipairs(T.ItemBlocked(item)) do
+					t_insert(blocked, s_format("%s: %s", item.name, reason))
+				end
 			end
 		end
 		local result = itemsDifference(before, itemsState(build))
+		result.blocked = blocked[1] and T.Array(blocked) or nil
+		result.alreadyBlocked = already[1] and T.Array(already) or nil
 		result.setChange = setChange or nil
 		result.changes = reports[1] and T.Array(reports) or nil
 		result.notes = windowNotes(tab, plan)
@@ -1627,6 +1629,7 @@ local function databaseResult(build, list, args, values, textItem, variantsItem)
 			league = item.league,
 			source = item.source,
 			levelReq = positive(item.requirements and item.requirements.level),
+			blocked = item.requirements and T.ItemLacks(build, item),
 			variants = item.variantList and #item.variantList > 1 and #item.variantList or nil,
 			-- An item that fits no slot is measured as -inf
 			value = value and value > -math.huge and value or nil,
@@ -1661,7 +1664,8 @@ T.Tool {
 		.. "turned on), a few per frame so the window keeps responding, and the answer comes when all are done: about 2 seconds "
 		.. "of calculation for all the uniques, under one for a slot's, longer in the window. One stat sort runs at a time; if "
 		.. "the build changes meanwhile (or another build opens), the sort stops and says to run it again. The result: name, "
-		.. "base, type, league, source, level requirement, how many variants, and the value the list sorts by (damage taken "
+		.. "base, type, league, source, level requirement, how many variants, 'blocked' (the level and attributes the character "
+		.. "lacks for it now), and the value the list sorts by (damage taken "
 		.. "is negated there, so that less sorts first), in pages of 25; 'text' adds one item's text, 'variants' one item's "
 		.. "variant dropdowns. Add or equip "
 		.. "one with items_set ('unique' or 'rare', with its 'variants'). Refused while Path of Building is still loading the lists.",
@@ -1873,6 +1877,7 @@ function SIMULATED_CHANGES.equip(tab, plan, request, sim)
 	end
 	report.replaced = replaced ~= item and itemSummary(replaced) or nil
 	sim.override.repSlotName, sim.override.repItem = slot.slotName, item
+	sim.item = item
 	sim.simulated.equip = report
 	return slot, item
 end

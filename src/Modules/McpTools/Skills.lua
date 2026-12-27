@@ -6,6 +6,8 @@
 --
 local T = ...
 
+assert(T.SupportRules, "the Skills tools need the rules")
+
 local t_insert = table.insert
 local t_remove = table.remove
 local t_sort = table.sort
@@ -310,7 +312,8 @@ T.Tool {
 		.. "does nothing, with the reason the group's tooltip gives, if any). Also the skill sets, the main skill as the side bar shows it (with the choices of each list that "
 		.. "offers more than one), and the limits Path of Building only warns about (more than 5 supports in a group, lineage "
 		.. "supports, more skill groups than allowed; a support superseded by another of its family or a better version shows "
-		.. "on the gem, as 'inactive' with that reason). 'details' adds one group's tooltip text.",
+		.. "on the gem, as 'inactive' with that reason). 'supportRoom' is how many more supports of each attribute the character "
+		.. "can take, at 5 of it each. 'details' adds one group's tooltip text.",
 	readOnly = true,
 	idempotent = true,
 	input = {
@@ -334,6 +337,7 @@ T.Tool {
 		end
 		local result = skillsState(build)
 		result.details = details
+		result.supportRoom = T.SupportRoom(build)
 		return result
 	end,
 }
@@ -1043,7 +1047,8 @@ T.Tool {
 		.. "weapon. Every group and gem change is checked first: one wrong change refuses the whole call before anything changes. Where Path "
 		.. "of Building puts a group in other weapon sets than asked (a skill that reserves Spirit goes in both; a set whose "
 		.. "weapons cannot use the skill is left out) the result's 'note' says so. Limits Path of Building only warns about "
-		.. "(5 supports, lineage supports, skill groups) are allowed and listed in 'warnings'. 'mainSkill' picks the main skill "
+		.. "(5 supports, lineage supports, skill groups) are allowed and listed in 'warnings'. What the game would not allow is "
+		.. "done as asked and listed too: 'blocked' for what the call brings about, 'alreadyBlocked' for what was so before. 'mainSkill' picks the main skill "
 		.. "as the side bar's lists do (group, active skill, stat set, part, stages, mines, minion, minion skill and its stat "
 		.. "set; each by position or the label shown, as skills_get lists the choices), after the group changes; a choice the "
 		.. "side bar does not offer (or two with the same label) refuses it, and the earlier main skill choices are put back. In a "
@@ -1082,6 +1087,7 @@ T.Tool {
 			end
 		end
 		local before, groupsBefore, setBefore = skillsState(build), copyTable(tab.socketGroupList, true), tab.activeSkillSetId
+		local lacked = T.BuildProblems(build)
 		-- Everything is checked before anything changes: the set action, then the group changes against
 		-- the groups of the set it leaves active, then the main group.
 		local setPlan = args.set and planSkillSetAction(tab, args.set)
@@ -1108,7 +1114,10 @@ T.Tool {
 			ctx:Changed()
 		end
 		build:ProcessBuildFlag()
+		local blocked, already = T.NewProblems(lacked, T.BuildProblems(build))
 		local result = skillsDifference(build, before, groupsBefore, tab.activeSkillSetId ~= setBefore)
+		result.blocked = blocked[1] and T.Array(blocked) or nil
+		result.alreadyBlocked = already[1] and T.Array(already) or nil
 		if mainRequest then
 			result.mainSkill = mainSkill(build)
 		end
@@ -1192,8 +1201,9 @@ T.Tool {
 	title = "Rank gems for a skill group",
 	description = "Ranks the gems that would most improve a skill group, as the Skills tab's gem selector does with \"Sort gems "
 		.. "by DPS\": each candidate (the supports that can apply to the group's skills, and skill gems with effects on the whole "
-		.. "build) is placed in a new gem slot of the group, or in place of 'gem', and the build calculated with it. The order is "
-		.. "the selector's: supports that apply first, then by value. 'stat' is one of the selector's sort choices (Full DPS, "
+		.. "build) is placed in a new gem slot of the group, or in place of 'gem', and the build calculated with it. The gems the "
+		.. "game allows come first, then the selector's order (supports that apply first, then by value). 'stat' is one of the "
+		.. "selector's sort choices (Full DPS, "
 		.. "Combined DPS, Hit DPS, Average Hit, DoT DPS, Bleed DPS, Ignite DPS, Poison DPS, Effective Hit Pool; default the one "
 		.. "the Skills tab has selected); in a build with a minion, every choice but Full DPS ranks by the minion's Combined DPS, "
 		.. "as the selector does; the values are the build's, so for a group that is not the main skill (nor counted in Full "
@@ -1201,13 +1211,13 @@ T.Tool {
 		.. "such as ':fire' or ':-aura'). The calculation runs a few candidates per frame, so the window keeps responding: about "
 		.. "0.3 to 2 seconds of calculation for 100 to 300 candidates, longer in the window. If the build changes meanwhile (in "
 		.. "the window or through this server), the ranking stops and says to run it again. The build is left as it was. The "
-		.. "result: the group, the gem replaced, the stat and its current value, and the candidates with the value each would "
-		.. "give and the change, in pages.",
+		.. "result: the group, the gem replaced, the stat and its current value, 'room' (supports that still fit, by attribute), "
+		.. "and the candidates with the value each would give, the change, and why the game would not allow one ('blocked'), in pages.",
 	readOnly = true,
 	idempotent = true,
 	input = {
 		group = { type = { "integer", "string" }, description = "The skill group, by position or label (default: the main skill's group)." },
-		gem = { type = { "integer", "string" }, description = "The gem to replace, by position in the group or name (default: a new slot)." },
+		gem = { type = { "integer", "string" }, description = "The gem to replace, by position in the group or name (default: a new slot; needed when the skill has 5 supports)." },
 		stat = { type = "string", maxLength = 50, description = "What to rank by: a 'Sort gems by DPS' choice, as the Skills tab shows it." },
 		search = { type = "string", maxLength = 100, description = "The gem selector's search: part of a name, or tags such as ':fire'." },
 		limit = T.PageArgs(25).limit,
@@ -1233,6 +1243,12 @@ T.Tool {
 			end
 			replaces = group.gemList[slot].nameSpec
 		end
+		local replaced = args.gem ~= nil and group.gemList[slot] or nil
+		local blockedOf, room, supports = T.SupportRules(build, group, replaced)
+		if not replaced and #supports >= 5 then
+			T.Fail("%s has %d support gems (%s), and a skill takes at most 5. Give 'gem', the one to replace.",
+				group.displayLabel, #supports, t_concat(supports, ", "))
+		end
 		local stat = rankStat(tab, args.stat)
 		-- As the search box filters what is typed
 		local search = (args.search or ""):gsub(SEARCH_CHARACTERS, "")
@@ -1241,6 +1257,22 @@ T.Tool {
 			local revision = build.outputRevision
 			local saved = saveGroupGems(group)
 			local selector = new("GemSelectControl"):GemSelectControl(nil, { 0, 0, 0, 0 }, tab, slot, function() end)
+			-- The Spirit left unreserved with each candidate. A calculation of Full DPS alone does not give it, so the gems
+			-- that reserve some are calculated once more.
+			local spirit = { }
+			local calculate = selector.CalcOutputWithThisGem
+			function selector:CalcOutputWithThisGem(calcFunc, gemData, useFullDPS, options)
+				local output, gem = calculate(self, calcFunc, gemData, useFullDPS, options)
+				local whole = output
+				local level = gemData.grantedEffect.levels[1]
+				if not output.SpiritUnreserved and level and level.spiritReservationFlat then
+					local wholeOptions = copyTable(options)
+					wholeOptions.fullDPSOnly = false
+					whole = calculate(self, calcFunc, gemData, false, wholeOptions)
+				end
+				spirit[gemData] = whole.SpiritUnreserved
+				return output, gem
+			end
 			-- The selector works on the group the Skills tab shows and the stat it sorts by: they are
 			-- set for each of its turns only, and the group's gems are put back at the end of every
 			-- turn, so between frames the window and the build are as they were.
@@ -1295,16 +1327,22 @@ T.Tool {
 					for _, gemId in ipairs(candidates) do
 						local gemData = selector.gems[gemId]
 						local value = sortCache.dps[gemId]
+						local blocked, attribute = blockedOf(gemData, spirit[gemData])
 						t_insert(gems, {
 							name = gemData.name,
+							attribute = attribute,
+							blocked = blocked,
 							canSupport = sortCache.canSupport[gemId] or nil,
 							value = value,
 							change = value - base,
 							percent = base ~= 0 and m_floor((value - base) / base * 10000 + 0.5) / 100 or nil,
 						})
 					end
-					-- The selector's order: supports that apply first, then by value, then by name
+					-- Those the game allows first, then the selector's order: supports that apply, then by value, then name
 					t_sort(gems, function(a, b)
+						if (a.blocked == nil) ~= (b.blocked == nil) then
+							return a.blocked == nil
+						end
 						if (a.canSupport or false) ~= (b.canSupport or false) then
 							return a.canSupport or false
 						end
@@ -1327,6 +1365,7 @@ T.Tool {
 						group = groupIndex,
 						groupLabel = group.displayLabel,
 						replaces = replaces,
+						room = room,
 						stat = { label = stat.label, field = stat.type, current = base },
 						note = notes[1] and t_concat(notes, " ") or nil,
 						search = search ~= "" and search or nil,

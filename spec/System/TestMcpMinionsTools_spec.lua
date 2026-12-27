@@ -139,9 +139,11 @@ describe("MCP minion library tool", function()
 		newBuild()
 		build.AddStatComparesToTooltip = addStatComparesToTooltip
 		registry = McpTools.New({ })
-		assert.is_true(registry:Load("Skills", function(T)
-			LoadModule("Modules/McpTools/Skills", T)
-		end))
+		for _, name in ipairs({ "Rules", "Skills" }) do
+			assert.is_true(registry:Load(name, function(T)
+				LoadModule("Modules/McpTools/" .. name, T)
+			end))
+		end
 	end)
 
 	after_each(function()

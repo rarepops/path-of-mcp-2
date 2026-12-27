@@ -10,6 +10,7 @@ local T = ...
 -- The Items tools' own helpers, so that items and slots read and choose here as there
 local choose = assert(T.ChooseInDropdown, "the Crafting tools need the Items tools")
 assert(T.Goals, "the Crafting tools need the goals")
+assert(T.ItemModifiers, "the Crafting tools need the rules")
 local findSlot = T.FindItemSlot
 local modLines = T.ItemModLines
 
@@ -63,6 +64,87 @@ local function closeLabels(labels, wanted)
 		end
 	end
 	return close
+end
+
+------------------------------------------------------------------------------
+-- What the game would not allow (Modules/McpTools/Rules)
+------------------------------------------------------------------------------
+
+-- Lesser, plain and Greater essences turn a magic item rare; Perfect ones and the corrupted ones work on a rare item.
+local function essenceRarity(essence)
+	return (essence.name:match("^Perfect ") or essence.tierLevel == 1) and "RARE" or "MAGIC"
+end
+
+local LOSES = "so a gain measured on the whole item counts a modifier that will be gone: take one off first (affix with "
+	.. "'remove') to measure what is left."
+local PERFECT_NOTE = "A Perfect or corrupted essence takes a random modifier off the item first, " .. LOSES
+local DESECRATE_NOTE = "Desecrating a full item takes a random modifier off it first, " .. LOSES
+
+-- Why nothing of a source can be put on the item, whatever is chosen. Custom is no source of the game's.
+local function itemReasons(item, rules, sourceId)
+	local reasons = { }
+	if sourceId == "CUSTOM" then
+		return reasons
+	end
+	for _, state in ipairs({ "corrupted", "mirrored", "sanctified" }) do
+		if item[state] then
+			t_insert(reasons, s_format("The item is %s: most methods of crafting cannot be used on it.", state))
+		end
+	end
+	if not rules then
+		return reasons
+	end
+	if sourceId == "ESSENCE" and rules.count.crafted >= rules.craftedAllowed then
+		local names = "'" .. t_concat(rules.lines.crafted, "', '") .. "'"
+		if rules.craftedAllowed == 1 then
+			t_insert(reasons, "An item can have one crafted modifier, and this one has it: " .. names
+				.. ". The rune Astrid's Creativity allows one more.")
+		else
+			t_insert(reasons, s_format("This item can have %d crafted modifiers, and has them: %s.", rules.craftedAllowed, names))
+		end
+	elseif sourceId == "DESECRATED" and (rules.count.desecrated > 0 or rules.unrevealed) then
+		local line = rules.lines.desecrated[1]
+		t_insert(reasons, "The item has a desecrated modifier already" .. (line and (" ('" .. line .. "')") or "")
+			.. ": it cannot be desecrated again.")
+	elseif sourceId == "PREFIX" or sourceId == "SUFFIX" then
+		local kind, plural = "Prefix", "prefixes"
+		if sourceId == "SUFFIX" then
+			kind, plural = "Suffix", "suffixes"
+		end
+		if rules.count[kind] >= rules.limit[kind] then
+			t_insert(reasons, rules.limit[kind] == 0 and s_format("This item can have no %s.", plural)
+				or s_format("All %d %s are taken: '%s'.", rules.limit[kind], plural, t_concat(rules.lines[kind], "', '")))
+		end
+	end
+	return reasons
+end
+
+-- Why a modifier of a list cannot be put on the item: one like it is there, or it is an essence for the other rarity.
+-- without: the affix entry the modifier replaces.
+local function optionReasons(item, rules, mod, essence, without)
+	local reasons = { }
+	local line = rules and T.SameModifier(item, rules, mod, without)
+	if line then
+		t_insert(reasons, s_format("The item has a modifier of this group already: '%s'.", line))
+	end
+	if essence and rules and item.rarity ~= essenceRarity(essence) then
+		t_insert(reasons, s_format("This essence works on a %s item; this one is %s.", essenceRarity(essence):lower(), item.rarity:lower()))
+	end
+	return reasons[1] and T.Array(reasons) or nil
+end
+
+-- The marks the dialog leaves out, which the game's item text carries: a line of an essence is a crafted modifier (it
+-- stays Custom, or Craft() would drop it), and each line is of a prefix or a suffix.
+local function markAdded(item, from, mod, sourceId)
+	for index = from, #item.explicitModLines do
+		local modLine = item.explicitModLines[index]
+		if mod.type == "Prefix" then
+			modLine.prefix = true
+		elseif mod.type == "Suffix" then
+			modLine.suffix = true
+		end
+		modLine.crafted = modLine.crafted or sourceId == "ESSENCE" or nil
+	end
 end
 
 ------------------------------------------------------------------------------
@@ -133,6 +215,12 @@ local function startItem(build, args)
 	else
 		T.Fail("Give the item to craft on: its text ('item', as 'create' returns it) or a slot of the open build ('slot').")
 	end
+	-- An item pasted from the game has a modifier's mark only on its line, which Craft() rebuilds from the affix
+	local rules = T.ItemModifiers(item)
+	for _, modifier in ipairs(rules and rules.known or { }) do
+		local entry = modifier.entry
+		entry.crafted, entry.desecrated, entry.fractured = modifier.crafted, modifier.desecrated, modifier.fractured
+	end
 	return item, slot and slot.slotName
 end
 
@@ -161,15 +249,6 @@ local function itemRoll(range)
 	return range[1]
 end
 
--- A modifier's lines at a roll (0 to 1, one for all its values or one per value).
-local function linesAt(mod, range)
-	local lines, lineRanges = { }, itemLib.getModLineRanges(mod, range)
-	for i, line in ipairs(mod) do
-		t_insert(lines, itemLib.applyRange(line, lineRanges[i]))
-	end
-	return lines
-end
-
 -- A crafted item's prefixes and suffixes as its dropdowns and roll sliders show them.
 local function affixSlots(proxy, item)
 	local slots = { }
@@ -184,7 +263,7 @@ local function affixSlots(proxy, item)
 				local position = type(chosen) == "table" and isValueInArray(chosen.modList, affix.modId)
 				entry.id = affix.modId
 				entry.affix = mod.affix
-				entry.lines = T.Array(linesAt(mod, affix.range or 0.5))
+				entry.lines = T.Array(T.LinesAt(mod, affix.range or 0.5))
 				if position and #chosen.modList > 1 then
 					entry.tier = #chosen.modList - position + 1
 					entry.tiers = #chosen.modList
@@ -214,6 +293,13 @@ local function itemResult(proxy, item, extra)
 	if item.crafted then
 		result.affixes = affixSlots(proxy, item)
 	end
+	-- What holds for the item as it was, then for the one made
+	local blocked = result.blocked or { }
+	for _, reason in ipairs(T.ItemBlocked(item)) do
+		t_insert(blocked, reason)
+	end
+	result.blocked = blocked[1] and T.Array(blocked) or nil
+	result.freePrefixes, result.freeSuffixes = T.FreeModifiers(item)
 	return result
 end
 
@@ -321,9 +407,10 @@ local function measureOptions(build, options, measure, finish)
 	end, SORT_TIMEOUT_SECONDS)
 end
 
--- A page of options as a listing returns them, with each one's value and change when sorted (rounded to places).
-local function optionsPage(options, args, describe, sort, current, places)
-	local entries = { }
+-- A page of options as a listing returns them, with each one's value and change when sorted (rounded to places), and
+-- why one cannot be chosen (reasonsOf). Those that can come first.
+local function optionsPage(options, args, describe, sort, current, places, reasonsOf)
+	local entries, blocked = { }, { }
 	for _, option in ipairs(options) do
 		local entry = describe(option)
 		if sort then
@@ -331,6 +418,10 @@ local function optionsPage(options, args, describe, sort, current, places)
 			entry.value = rounded(value, places)
 			entry.change = value and current and rounded(value - current, places) or nil
 		end
+		entry.blocked = reasonsOf and reasonsOf(option) or nil
+		t_insert(entry.blocked and blocked or entries, entry)
+	end
+	for _, entry in ipairs(blocked) do
 		t_insert(entries, entry)
 	end
 	return T.Page(entries, args, OPTIONS_PAGE, OPTIONS_MAX)
@@ -605,8 +696,9 @@ local function affixIndex(item, args, outputTable, which)
 end
 
 -- What a prefix or suffix dropdown offers, as 'affix' lists it without a modifier.
-local function affixListing(build, args, item, proxy, options, outputTable, slot)
+local function affixListing(build, args, item, proxy, options, outputTable, slot, reasons)
 	options = searched(options, args.search, affixLabel)
+	local rules = T.ItemModifiers(item)
 	return listOptions(build, args, options, function(entry)
 		-- As the Modifier sorting does: the tier at the default affix quality, at that roll
 		local modId = entry.modList[1 + round((#entry.modList - 1) * main.defaultItemAffixQuality)]
@@ -626,8 +718,10 @@ local function affixListing(build, args, item, proxy, options, outputTable, slot
 				best = T.Array(best),
 				bestId = entry.modList[#entry.modList],
 			}
-		end, sort, current, places)
-		return { affixSlot = slot, sort = sort, options = page, page = paging,
+		end, sort, current, places, function(entry)
+			return optionReasons(item, rules, item.affixes[entry.modList[1]], nil, item[outputTable][slot.index])
+		end)
+		return { affixSlot = slot, sort = sort, options = page, page = paging, blocked = reasons[1] and T.Array(reasons) or nil,
 			note = "Give one of these labels, or a mod id, as 'modifier', with 'tier' (1 is the best) and 'roll'." }
 	end)
 end
@@ -678,20 +772,24 @@ function actions.affix(build, args, item, proxy, slotName)
 	local index = affixIndex(item, args, outputTable, which)
 	local control = affixControl(proxy, item, outputTable, index)
 	local slot = { type = which, index = index }
+	local reasons = itemReasons(item, nil, "AFFIX")
 	if args.remove then
 		setAffix(item, control, control.list[1])
-		return itemResult(proxy, item, { removed = slot })
+		return itemResult(proxy, item, { removed = slot, blocked = reasons })
 	end
 	local options = { }
 	for i = 2, #control.list do
 		t_insert(options, control.list[i])
 	end
 	if not args.modifier then
-		return affixListing(build, args, item, proxy, options, outputTable, slot)
+		return affixListing(build, args, item, proxy, options, outputTable, slot, reasons)
 	end
 	local chosen, position = findAffixOption(options, args, slot)
+	for _, reason in ipairs(optionReasons(item, T.ItemModifiers(item), item.affixes[chosen.modList[position]], nil, item[outputTable][index]) or { }) do
+		t_insert(reasons, reason)
+	end
 	setAffix(item, control, chosen, args.roll or main.defaultItemAffixQuality or 0.5, position)
-	return itemResult(proxy, item, { set = slot })
+	return itemResult(proxy, item, { set = slot, blocked = reasons })
 end
 
 -- A mod line naming a passive by id, named by the passive's name (checkLineForAllocates in ItemsTab).
@@ -760,6 +858,9 @@ function actions.modifier(build, args, item, proxy, slotName)
 	local function label(entry)
 		return clean(entry.label)
 	end
+	local rules = T.ItemModifiers(item)
+	local reasons = itemReasons(item, rules, source.sourceId)
+	local loses = source.sourceId == "DESECRATED" and rules.count.all >= rules.limit.all and DESECRATE_NOTE
 	if not args.modifier then
 		local options = { }
 		for _, entry in ipairs(modList) do
@@ -776,9 +877,13 @@ function actions.modifier(build, args, item, proxy, slotName)
 		end, item, proxy:GetComparisonSlotNameForItem(item), function(list, sort, current, places)
 			local page, paging = optionsPage(list, args, function(entry)
 				return { label = label(entry), id = ids[entry.mod] }
-			end, sort, current, places)
+			end, sort, current, places, function(entry)
+				return optionReasons(item, rules, entry.mod, entry.essence)
+			end)
+			local note = "Give one of these labels or ids as 'modifier'."
+			local lost = loses or source.sourceId == "ESSENCE" and item.rarity == "RARE" and PERFECT_NOTE
 			return { source = source.label, sources = T.Array(labels), sort = sort, options = page, page = paging,
-				note = "Give one of these labels or ids as 'modifier'." }
+				blocked = reasons[1] and T.Array(reasons) or nil, note = lost and (note .. " " .. lost) or note }
 		end)
 	end
 	local found = { }
@@ -799,9 +904,22 @@ function actions.modifier(build, args, item, proxy, slotName)
 			close[1] and s_format(" Close ones: %s.", t_concat(close, "; ")) or " Leave 'modifier' out to list what it offers.")
 	end
 	local chosen = modList[found[1]]
+	for _, reason in ipairs(optionReasons(item, rules, chosen.mod, chosen.essence) or { }) do
+		t_insert(reasons, reason)
+	end
+	local lineCount = #item.explicitModLines
 	controls.modSelect.selIndex = found[1]
 	controls.save.onClick()
-	return itemResult(proxy, proxy.displayItem, { added = label(chosen), source = source.label })
+	local made = proxy.displayItem
+	markAdded(made, lineCount + 1, chosen.mod, source.sourceId)
+	local rarity = chosen.essence and essenceRarity(chosen.essence)
+	if rarity == "MAGIC" and item.rarity == "MAGIC" then
+		-- As in the game, where it turns the item rare
+		made.rarity, made.title = "RARE", "New Item"
+		made:BuildAndParseRaw()
+	end
+	local lost = loses or rarity == "RARE" and item.rarity == "RARE" and PERFECT_NOTE
+	return itemResult(proxy, made, { added = label(chosen), source = source.label, blocked = reasons, note = lost or nil })
 end
 
 -- Whether the editor offers Anoint... for an item (isAnointable in ItemsTab).
@@ -986,7 +1104,8 @@ T.Tool {
 		.. "lists its options instead, in pages, narrowed by 'search'; 'sort_by' a stat (Full DPS, Life, Energy Shield, ...) "
 		.. "orders them as the dialogs' Sort by does, calculating the build with each option, a little every frame (anoints "
 		.. "and long lists take a few seconds), and gives each option's value and change; damage taken is negated so that "
-		.. "less sorts first. One sort runs at a time; if the build changes meanwhile it stops and says to run it again.",
+		.. "less sorts first. One sort runs at a time; if the build changes meanwhile it stops and says to run it again. "
+		.. "'blocked', on options and results, says what the game would not allow; options without it come first.",
 	readOnly = true,
 	idempotent = true,
 	usesDialog = true,
@@ -1356,7 +1475,7 @@ local function searchSlot(proxy, bases, quality, goals, measure)
 		local mod = item.affixes[other.id]
 		if #alternatives < 3 and not groups[mod.group or other.id] then
 			groups[mod.group or other.id] = true
-			t_insert(alternatives, { type = other.type, id = other.id, text = t_concat(linesAt(mod, found.rolls[other.id]), " / "),
+			t_insert(alternatives, { type = other.type, id = other.id, text = t_concat(T.LinesAt(mod, found.rolls[other.id]), " / "),
 				gain = round(100 * other.value, 1) })
 		end
 	end
