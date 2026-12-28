@@ -55,9 +55,8 @@ own packages (Wine 9.0, Node.js 18): the window, the tools, Claude Code's connec
 2. Extract `Path-of-MCP-2-Portable.zip` to a new folder, say `~/path-of-mcp-2`, and start it there with
    `wine "Path of Building-PoE2.exe"`.
 3. Turn the server on as described below.
-4. For Claude Code, run this instead of the line **Copy for Claude Code** gives, which has the path as Windows writes it:
-   `claude mcp add --scope user path-of-building-poe2 -- node ~/path-of-mcp-2/Modules/McpConnector.js`. Other clients
-   connect over HTTP, as on Windows.
+4. Connect your AI app as on Windows. **Copy for Claude Code** gives the connector's path as Linux has it, but not for a
+   copy on Wine's own drive `C:`: put the path of its `Modules/McpConnector.js` in the line yourself then.
 
 The extension for the Claude desktop app and the `app_start` tool are for Windows only. Not tried on Linux: the installer,
 and signing in to Path of Exile.
@@ -67,8 +66,8 @@ and signing in to Path of Exile.
 1. Open **Options** (bottom left) and, under *Application options*, click **Configure...** next to *Local MCP server*.
 2. Tick **Enable MCP server**, keep the port (49291) or choose another (1024 to 65535), and click **Save**. The status
    line shows `Listening on http://127.0.0.1:49291/mcp`.
-3. Connect your MCP client: the Claude desktop app with the extension below, Claude Code with **Copy for Claude Code**,
-   or another client with **Copy client configuration**.
+3. Connect your MCP client: the Claude desktop app with the extension below, ChatGPT and Codex with **Copy for ChatGPT**,
+   Claude Code with **Copy for Claude Code**, or another client with **Copy client configuration**.
 
 ### Claude desktop app
 
@@ -110,17 +109,25 @@ claude mcp add --transport http path-of-building-poe2 http://127.0.0.1:49291/mcp
 
 ### ChatGPT and Codex
 
-The ChatGPT desktop app and Codex can run the same connector, and share one list of servers. It needs
-[Node.js](https://nodejs.org) 18 or later.
+The ChatGPT desktop app and Codex share one list of servers. All they need is this server's address with the token in it.
 
-1. In the **Local MCP server** dialog, click **Copy for Claude Code**. The line ends with `node` and the path of the
-   connector, `.../Modules/McpConnector.js`.
-2. In the ChatGPT desktop app, open **Settings** → **MCP servers** and click **Add server**. Choose **STDIO**, name it
-   `path-of-building-poe2`, and give it `node` and that path as its command. Save it, then click **Restart**.
-   For Codex in a terminal, run the copied line with `codex mcp add` in the place of `claude mcp add --scope user`.
+1. In the **Local MCP server** dialog, click **Copy for ChatGPT**.
+2. In the ChatGPT desktop app, open **Settings** → **MCP servers** and click **Add server**. Name it
+   `path-of-building-poe2`, choose **Streamable HTTP** and paste the address. Save it, then click **Restart**.
+   For Codex in a terminal, run `codex mcp add path-of-building-poe2 --url "<the address>"`.
 3. Type `/mcp` in a new chat to see whether it is connected.
 
-Tried on 2026-12-28: Codex 0.180.0 connects and sees every tool, and a user reports that it works with ChatGPT.
+Open Path of Building before you begin a chat: a chat begun without it does not find it later, but a new one does. Once a
+chat has found it, you can close Path of Building and open it again. After **New token**, or with another port, copy the
+address again. Do not post it anywhere: a program on your computer that has it can change your build.
+
+They can also run the connector, as Claude Code does. It needs [Node.js](https://nodejs.org) 18 or later. Once it has met
+Path of Building, it does not matter which of the two you start first, and the AI can start Path of Building itself (see
+[Starting Path of Building](#starting-path-of-building)). Choose **STDIO**, with `node` and the path of
+`Modules/McpConnector.js` as its command, or run the line **Copy for Claude Code** gives with `codex mcp add` in the place
+of `claude mcp add --scope user`.
+
+Tried on 2026-12-28 with Codex 0.180.0, both ways; a user reports that ChatGPT works.
 [OpenAI's page](https://learn.chatgpt.com/docs/extend/mcp) has more. As with Claude, use the app: ChatGPT in the browser
 cannot reach a server on your computer by itself.
 
@@ -152,16 +159,17 @@ do not have this tool.
 }
 ```
 
-Any client that speaks the *Streamable HTTP* transport and sends custom headers can connect. Path of Building must be
-running for the client to reach it; the server stops when Path of Building closes. The same dialog lists the most recent
-requests, so you can see what a client did.
+Any client that speaks the *Streamable HTTP* transport can connect. One that takes an address and no headers gets the
+address **Copy for ChatGPT** gives, with the token at its end: `http://127.0.0.1:49291/mcp/<token>`. Path of Building must
+be running for the client to reach it; the server stops when Path of Building closes. The same dialog lists the most
+recent requests, so you can see what a client did.
 
 ## Safety
 
 - The server listens on `127.0.0.1` only, so other computers cannot reach it.
-- Every request must carry the token shown in the dialog (stored in the settings file: `Settings-MCP.xml` in the installed
-  version, `Settings.xml` otherwise). **New token** makes the old one stop
-  working. Requests addressed to another host, or with a foreign `Origin` header, are refused, so web pages cannot use the
+- Every request must carry the token shown in the dialog, in its `Authorization` header or at the end of its address
+  (stored in the settings file: `Settings-MCP.xml` in the installed version, `Settings.xml` otherwise). **New token** makes
+  the old one stop working. Requests addressed to another host, or with a foreign `Origin` header, are refused, so web pages cannot use the
   server.
 - Nothing replaces the open build while it has unsaved changes, unless the client explicitly asks to discard them; clients
   are told to do that only when you agree. A build that cannot be opened leaves the open one as it was.
@@ -706,7 +714,7 @@ any other call.
 ## Troubleshooting
 
 - **The status shows an error about the port:** another program uses it. Choose another port and update the client.
-- **The client gets 401:** the token in the client does not match; copy the configuration again.
+- **The client gets 401:** the token in the client does not match; copy the configuration or the address again.
 - **The client cannot connect:** Path of Building is not running, or the server is off. Start it, then reconnect the client.
   The connector (the desktop app's extension, and Claude Code with **Copy for Claude Code**) does that by itself.
 - **Requests are slow while the window is idle:** nothing to do. While nobody uses the window the server waits up to 90 ms
@@ -733,7 +741,7 @@ any other call.
 **Settings.** The server's settings are the `McpServer` element of the settings file: `enabled`, `port`, `token` and
 `folder`, the folder the program's `.exe` is in (`GetRuntimePath`, left out when empty), which `app_start` starts it from.
 
-**Protocol.** One endpoint, `POST /mcp`, answered with `application/json` (no event stream; `GET` and `DELETE` get 405). It
+**Protocol.** One endpoint, `POST /mcp` (or `/mcp/<token>` from a client that sends no `Authorization` header), answered with `application/json` (no event stream; `GET` and `DELETE` get 405). It
 serves protocol version 2026-07-28 (no `initialize`; version and client capabilities in every request's `_meta`, mirrored
 in the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers; `server/discover`) and, for clients that start with
 `initialize`, version 2025-11-25. No session ids are issued. Prompts: `prompts/list` and `prompts/get`, with the `prompts`

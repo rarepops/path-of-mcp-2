@@ -764,6 +764,49 @@ describe("MCP server", function()
 		end)
 	end)
 
+	describe("the dialog's copy buttons", function()
+		local copy = _G.Copy
+		local server, copied
+
+		before_each(function()
+			_G.Copy = function(text)
+				copied = text
+			end
+			copied = nil
+			server = McpServer.New({ })
+			LoadModule("Modules/McpSettingsDialog")(server)
+		end)
+
+		after_each(function()
+			_G.Copy = copy
+			main:ClosePopup()
+		end)
+
+		local function click(name)
+			main.popups[1].controls[name].onClick()
+			return copied
+		end
+
+		it("copy for ChatGPT an address that this server lets in as it is", function()
+			local host, path = click("copyChatGPT"):match("^http://([^/]+)(/.*)$")
+			local status
+			server:NewProtocol():HandleHttp({
+				method = "POST", path = path, version = "1.1",
+				headers = { host = host, ["content-type"] = "application/json", ["mcp-protocol-version"] = "2025-11-25" },
+				body = '{"jsonrpc":"2.0","id":1,"method":"ping"}',
+			}, function(response)
+				status = response.status
+			end)
+			assert.are.equals(200, status)
+		end)
+
+		it("copy the token, the client configuration and the line for Claude Code", function()
+			assert.are.equals(server:EnsureToken(), click("copyToken"))
+			assert.are.equals(server:ClientConfig(), click("copyConfig"))
+			assert.are.equals(server:ClaudeCodeCommand(), click("copyClaudeCode"))
+		end)
+	end)
+
 	describe("Claude Code", function()
 		local scriptPath = _G.GetScriptPath
 
@@ -783,6 +826,29 @@ describe("MCP server", function()
 			local line = 'claude mcp add --scope user path-of-building-poe2 -- node "C:/Users/Some One/AppData/Roaming/Path of MCP 2/Modules/McpConnector.js"'
 			assert.are.equals(line, command("C:\\Users\\Some One\\AppData\\Roaming\\Path of MCP 2"))
 			assert.are.equals(line, command("C:\\Users\\Some One\\AppData\\Roaming\\Path of MCP 2\\"))
+		end)
+
+		it("gives the path as Linux has it when the program runs through Wine, where drive Z: is Linux's own /", function()
+			local open = io.open
+			finally(function()
+				io.open = open
+			end)
+			local wine
+			io.open = function(path, ...)
+				if path == "Z:/etc/hosts" then
+					return wine and { close = function() end } or nil
+				end
+				return open(path, ...)
+			end
+			local function folder(path)
+				return command(path):match('node "(.*)/Modules/McpConnector.js"$')
+			end
+			wine = true
+			assert.are.equals("/home/someone/path-of-mcp-2", folder("Z:\\home\\someone\\path-of-mcp-2"))
+			assert.are.equals("C:/users/someone/Path of MCP 2", folder("C:\\users\\someone\\Path of MCP 2"))
+			-- A drive Z: on Windows
+			wine = false
+			assert.are.equals("Z:/Games/Path of MCP 2", folder("Z:\\Games\\Path of MCP 2"))
 		end)
 
 		it("names a connector that is in this checkout", function()

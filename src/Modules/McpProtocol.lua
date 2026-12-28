@@ -356,13 +356,19 @@ function Server:OriginAllowed(origin)
 	return self:IsOwnAddress(origin:lower():match("^https?://([^/:]+):(%d+)/?$"))
 end
 
-function Server:Authorized(authorization)
+-- The token at the end of an address, /mcp/<token>: for clients that take nothing but an address.
+local function tokenInPath(path)
+	return path:match("^" .. M.ENDPOINT .. "/(%x+)$")
+end
+
+--- Whether a request has the token, in its Authorization header or at the end of its address.
+function Server:Authorized(authorization, path)
 	local token = self.options.getToken()
 	if not token or token == "" then
 		return false
 	end
 	local given = authorization and authorization:match("^Bearer +(%S+) *$")
-	return constantTimeEquals(given, token)
+	return constantTimeEquals(given, token) or constantTimeEquals(tokenInPath(path), token)
 end
 
 local function jsonResponse(status, payload, extraHeaders)
@@ -398,18 +404,20 @@ local LIST_TTL_MS = 5 * 60 * 1000
 -- web page learns nothing else; then the token, before anything of the body.
 local function refusedRequest(server, request)
 	local headers = request.headers
+	local path = request.path:match("^[^?]*")
 	if not server:HostAllowed(headers["host"]) then
 		return { status = 403, message = "Host must be 127.0.0.1 or localhost with this server's port" }
 	elseif not server:OriginAllowed(headers["origin"]) then
 		return { status = 403, message = "Origin not allowed" }
-	elseif request.path:match("^[^?]*") ~= M.ENDPOINT then
+	elseif path ~= M.ENDPOINT and not tokenInPath(path) then
 		return { status = 404, message = "not found; the MCP endpoint is " .. M.ENDPOINT }
 	elseif request.method ~= "POST" then
 		-- No server-initiated stream (GET) and no sessions to end (DELETE).
 		return { status = 405, message = "only POST is supported", headers = { Allow = "POST" } }
-	elseif not server:Authorized(headers["authorization"]) then
+	elseif not server:Authorized(headers["authorization"], path) then
 		return { status = 401, headers = { ["WWW-Authenticate"] = 'Bearer realm="' .. server.options.serverInfo.title .. '"' },
-			message = "missing or wrong bearer token; " .. server.options.tokenHint .. ", and send it as 'Authorization: Bearer <token>'" }
+			message = "missing or wrong bearer token; " .. server.options.tokenHint .. ", and send it as 'Authorization: Bearer <token>' or at the end "
+				.. "of the address, " .. M.ENDPOINT .. "/<token>" }
 	elseif not (headers["content-type"] or ""):lower():match("^application/json") then
 		return { status = 415, message = "Content-Type must be application/json" }
 	end

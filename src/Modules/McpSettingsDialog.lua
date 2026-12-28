@@ -3,7 +3,7 @@
 -- Module: MCP Settings Dialog
 -- The "Local MCP server" dialog opened from Options: turn the server on or
 -- off, choose its port, see its status and recent requests, and copy its
--- token, a client configuration or the line that adds it to Claude Code.
+-- token or what ChatGPT, Claude Code or another client needs to connect.
 --
 local s_format = string.format
 
@@ -47,23 +47,30 @@ return function(server)
 	end)
 	controls.newToken.tooltipText = "Clients using the old token are refused until their configuration is updated."
 
-	controls.copyConfig = new("ButtonControl"):ButtonControl({ "TOPLEFT", nil, "TOPLEFT" }, { 200, 126, 180, 20 }, "Copy client configuration", function()
-		Copy(server:ClientConfig())
+	controls.copyChatGPT = new("ButtonControl"):ButtonControl({ "TOPLEFT", nil, "TOPLEFT" }, { 200, 126, 180, 20 }, "Copy for ChatGPT", function()
+		Copy(server:UrlWithToken())
 	end)
-	controls.copyConfig.tooltipText = "Copies a JSON configuration with this server's address and token,\n"
-		.. "in the 'mcpServers' format most MCP clients read."
+	controls.copyChatGPT.tooltipText = "Copies this server's address with the token in it, for apps that ask for an address (URL).\n"
+		.. "In the ChatGPT desktop app: Settings, MCP servers, Add server, Streamable HTTP. Begin a chat after opening Path of Building.\n"
+		.. "Do not post it anywhere: a program on this computer that has it can change your build."
 
-	controls.copyClaudeCode = new("ButtonControl"):ButtonControl({ "LEFT", controls.copyConfig, "RIGHT" }, { 8, 0, 164, 20 }, "Copy for Claude Code", function()
+	controls.copyClaudeCode = new("ButtonControl"):ButtonControl({ "LEFT", controls.copyChatGPT, "RIGHT" }, { 8, 0, 164, 20 }, "Copy for Claude Code", function()
 		Copy(server:ClaudeCodeCommand())
 	end)
 	controls.copyClaudeCode.tooltipText = "Copies the line that adds this server to Claude Code, to paste in a terminal.\n"
 		.. "It needs Node.js. Claude Code then stays connected while Path of Building is closed."
 
-	controls.logLabel = new("LabelControl"):LabelControl({ "TOPLEFT", nil, "TOPLEFT" }, { 20, 158, 0, 16 }, function()
+	controls.copyConfig = new("ButtonControl"):ButtonControl({ "TOPLEFT", nil, "TOPLEFT" }, { 200, 152, 180, 20 }, "Copy client configuration", function()
+		Copy(server:ClientConfig())
+	end)
+	controls.copyConfig.tooltipText = "Copies a JSON configuration with this server's address and token,\n"
+		.. "in the 'mcpServers' format most MCP clients read."
+
+	controls.logLabel = new("LabelControl"):LabelControl({ "TOPLEFT", nil, "TOPLEFT" }, { 20, 184, 0, 16 }, function()
 		return s_format("^7Recent requests (%d since start):", server.requestCount or 0)
 	end)
 	for i = 1, LOG_LINES do
-		controls["log" .. i] = new("LabelControl"):LabelControl({ "TOPLEFT", nil, "TOPLEFT" }, { 28, 160 + i * 18, 0, 14 }, function()
+		controls["log" .. i] = new("LabelControl"):LabelControl({ "TOPLEFT", nil, "TOPLEFT" }, { 28, 186 + i * 18, 0, 14 }, function()
 			local entry = server.log and server.log[i]
 			if not entry then
 				return ""
@@ -76,7 +83,7 @@ return function(server)
 		end)
 	end
 
-	local buttonY = 160 + (LOG_LINES + 1) * 18 + 12
+	local buttonY = 186 + (LOG_LINES + 1) * 18 + 12
 	controls.save = new("ButtonControl"):ButtonControl({ "TOPLEFT", nil, "TOPLEFT" }, { width / 2 - 90, buttonY, 80, 20 }, "Save", function()
 		server:Configure(enabled, port)
 		main:SaveSettings()

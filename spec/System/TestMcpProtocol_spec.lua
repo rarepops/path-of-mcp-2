@@ -168,6 +168,55 @@ describe("MCP protocol", function()
 			end
 		end)
 
+		it("takes the token at the end of the address too, for clients that ask for nothing but an address", function()
+			local function ask(path, headers, method)
+				headers = headers or { }
+				headers.authorization, headers["mcp-protocol-version"] = false, LEGACY
+				local status, body = send({ path = path, httpMethod = method, message = rpc("ping"), headers = headers })
+				if status ~= 200 then
+					assert.is_nil(McpProtocol.Encode(body):find(TOKEN, 1, true))
+				end
+				return status
+			end
+			assert.are.equals(200, ask("/mcp/" .. TOKEN))
+			assert.are.equals(200, ask("/mcp/" .. TOKEN .. "?session=1"))
+			-- A wrong token, a missing one, and addresses that only look alike
+			for _, wrong in ipairs({ ("f"):rep(32), TOKEN .. "0", TOKEN:sub(2) }) do
+				assert.are.equals(401, ask("/mcp/" .. wrong), wrong)
+			end
+			assert.are.equals(401, ask("/mcp"))
+			for _, path in ipairs({ "/mcp/", "/mcp/" .. TOKEN .. "/more", "/mcp/x" .. TOKEN, "/mcp" .. TOKEN, "/other/mcp/" .. TOKEN, "/other/" .. TOKEN, "/" .. TOKEN }) do
+				assert.are.equals(404, ask(path), path)
+			end
+			-- Whoever has the address: not a web page, and only POST
+			assert.are.equals(403, ask("/mcp/" .. TOKEN, { host = "evil.example:" .. PORT }))
+			assert.are.equals(403, ask("/mcp/" .. TOKEN, { origin = "https://evil.example" }))
+			assert.are.equals(405, ask("/mcp/" .. TOKEN, nil, "GET"))
+		end)
+
+		it("lets nobody in while it has no token", function()
+			for _, none in ipairs({ "", false }) do
+				protocol.options.getToken = function()
+					return none or nil
+				end
+				for _, path in ipairs({ "/mcp", "/mcp/", "/mcp/" .. TOKEN }) do
+					assert.are_not.equals(200, (send({ path = path, message = rpc("ping"), headers = { authorization = "Bearer ", ["mcp-protocol-version"] = LEGACY } })), path)
+				end
+			end
+		end)
+
+		it("keeps the token out of the requests the dialog lists", function()
+			send({ path = "/mcp/" .. TOKEN, message = rpc("ping"), headers = { authorization = false } })
+			send({ path = "/mcp/" .. TOKEN .. "/more", message = rpc("ping") })
+			send({ path = "/mcp/" .. TOKEN, httpMethod = "GET", body = "" })
+			assert.are.equals(3, #logged)
+			for _, entry in ipairs(logged) do
+				for name, value in pairs(entry) do
+					assert.is_nil(tostring(value):find(TOKEN, 1, true), name)
+				end
+			end
+		end)
+
 		it("serves only POST on the MCP endpoint", function()
 			assert.are.equals(404, (send({ path = "/other", message = rpc("tools/list") })))
 			for _, method in ipairs({ "GET", "DELETE" }) do

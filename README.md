@@ -39,7 +39,7 @@ You need Windows and an AI app that can use local MCP servers. The Claude deskto
 3. **Connect your AI app.**
    - *Claude desktop app:* download `Path-of-MCP-2.mcpb` from the same page. In the app, open **Settings** → **Desktop app**, click **Manage** next to **Extensions**, drag the file there and click **Install**.
    - *Claude Code:* in the dialog of step 2, click **Copy for Claude Code** and run the line in a terminal. It needs [Node.js](https://nodejs.org) 18 or later.
-   - *ChatGPT desktop app and Codex:* they use the same line with a small change: [here is how](docs/mcp.md#chatgpt-and-codex).
+   - *ChatGPT desktop app:* in the same dialog, click **Copy for ChatGPT**. In the app, open **Settings** → **MCP servers**, click **Add server**, choose **Streamable HTTP**, paste the address, save and restart. Open Path of Building before you begin a chat. [The guide](docs/mcp.md#chatgpt-and-codex) has more, and Codex.
    - *Another app:* **Copy client configuration** in the same dialog gives you what it needs.
 4. **Ask.** Open a build and try: *Look at the build I have open in Path of Building. What are its weak points?*
 

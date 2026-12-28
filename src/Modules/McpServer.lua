@@ -165,6 +165,11 @@ function Server:Url()
 	return s_format("http://127.0.0.1:%d%s", self.port, McpProtocol.ENDPOINT)
 end
 
+--- The address with the token at its end, for clients that ask for nothing but an address. Whoever has it is let in.
+function Server:UrlWithToken()
+	return self:Url() .. "/" .. self:EnsureToken()
+end
+
 function Server:StatusText()
 	if self.listener then
 		local loadErrors = self:Tools().loadErrors
@@ -555,6 +560,12 @@ end
 --- stays connected while Path of Building is closed. It needs Node.js.
 function Server:ClaudeCodeCommand()
 	local folder = GetScriptPath():gsub("\\", "/"):gsub("/+$", "")
+	-- Under Wine drive Z: is the / of the system around it, where the line is run.
+	local hosts = folder:match("^Z:/") and io.open("Z:/etc/hosts")
+	if hosts then
+		hosts:close()
+		folder = folder:sub(3)
+	end
 	return s_format('claude mcp add --scope user path-of-building-poe2 -- node "%s/Modules/McpConnector.js"', folder)
 end
 
