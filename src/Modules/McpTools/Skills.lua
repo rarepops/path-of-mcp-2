@@ -308,15 +308,13 @@ end
 T.Tool {
 	name = "skills_get",
 	title = "Read the Skills tab",
-	description = "Reads the Skills tab of the open build, in the active skill set: every skill group in order (position, the "
-		.. "label the group list shows, enabled, included in Full DPS, the weapon sets it is used in (1 to 3), whether Path of Building adds it itself "
-		.. "from an item, a passive or the default attack, and whether it is the main skill) with its gems (name, level, quality, "
-		.. "enabled, count, support, Path of Building's error for a name it cannot place, and 'inactive' for a gem that "
-		.. "does nothing, with the reason the group's tooltip gives, if any). Also the skill sets, the main skill as the side bar shows it (with the choices of each list that "
-		.. "offers more than one), and the limits Path of Building only warns about (more than 5 supports in a group, lineage "
-		.. "supports, more skill groups than allowed; a support superseded by another of its family or a better version shows "
-		.. "on the gem, as 'inactive' with that reason). 'supportRoom' is how many more supports of each attribute the character "
-		.. "can take, at 5 of it each. 'details' adds one group's tooltip text.",
+	description = "Reads the Skills tab of the open build, in the active skill set: every skill group (position, label, "
+		.. "enabled, in Full DPS, weapon sets, whether Path of Building adds it itself from an item, a passive or the "
+		.. "default attack) with its gems (level, quality, enabled, count, an error for an unknown name, and 'inactive' with "
+		.. "the reason for a gem that does nothing). Also the skill sets, the main skill with the choices the side bar "
+		.. "offers, the limits the build goes over (5 supports, lineage supports, skill groups), and 'supportRoom': how many "
+		.. "more supports of each attribute the character can take, at 5 of it each. 'details' adds one group's tooltip. "
+		.. "Read it before skills_set.",
 	readOnly = true,
 	idempotent = true,
 	input = {
@@ -1034,32 +1032,14 @@ local MAIN_SKILL_INPUT = {
 T.Tool {
 	name = "skills_set",
 	title = "Change skill sets, groups, gems and the main skill",
-	description = "Skill sets: 'set' switches the active set, creates one, copies one with its groups (both make the new set "
-		.. "active), renames or deletes one (never the last), as the set selector and the Manage dialog do; name a set by id or "
-		.. "title, and give the id when two share a title. Titles are not blank and at most " .. T.SET_TITLE_LIMIT .. " bytes. The set action runs first, "
-		.. "so the group and main skill changes apply to the set it leaves active, and it is checked with them before anything "
-		.. "changes; the groups Path of Building adds itself (from items, passives, the default attack) settle only once a set "
-		.. "made active is calculated, so a call that changes the active set cannot change them or make them the main group. "
-		.. "Groups: changes the skill groups and gems of the open build's active skill set with the Skills tab's own controls, "
-		.. "one change after another ('groups'): add a group (as the New button, with a label, weapon sets and its gems), edit "
-		.. "one (label, Enabled, Include in Full DPS, weapon sets, move to a position as dragging it), delete one (answering the "
-		.. "window's confirmation), add, edit (gem, level, quality, count, enabled, corruption, the Vaal effect checkboxes) or "
-		.. "delete a gem. Name groups by position or label and gems by position or name; gem names go through the gem selector's "
-		.. "own search, which also takes abbreviations, among the gems it offers; an ambiguous or unknown name is refused with "
-		.. "close names. What the window does not allow is refused too: deleting or changing the first gem of a group Path of "
-		.. "Building adds itself (from an item, a passive or the default attack), weapon sets of a group that follows its "
-		.. "weapon. Every group and gem change is checked first: one wrong change refuses the whole call before anything changes. Where Path "
-		.. "of Building puts a group in other weapon sets than asked (a skill that reserves Spirit goes in both; a set whose "
-		.. "weapons cannot use the skill is left out) the result's 'note' says so. Limits Path of Building only warns about "
-		.. "(5 supports, lineage supports, skill groups) are allowed and listed in 'warnings'. What the game would not allow is "
-		.. "done as asked and listed too: 'blocked' for what the call brings about, 'alreadyBlocked' for what was so before. 'mainSkill' picks the main skill "
-		.. "as the side bar's lists do (group, active skill, stat set, part, stages, mines, minion, minion skill and its stat "
-		.. "set; each by position or the label shown, as skills_get lists the choices), after the group changes; a choice the "
-		.. "side bar does not offer (or two with the same label) refuses it, and the earlier main skill choices are put back. In a "
-		.. "call that changes groups, only the main group can be chosen, by its position; the same in a call with a set action. The "
-		.. "result says only what changed, and skills_get reads the rest: 'changedGroups' has each new or changed group whole, as "
-		.. "skills_get gives it, and one that only moved by position and label; 'deletedGroups' the labels of those gone; the main "
-		.. "skill when it was chosen or changed; and the side bar stats that moved.",
+	description = "Changes the open build's skills: skill sets ('set'; a new or copied set becomes the active one), "
+		.. "groups and gems ('groups', one after another: add, edit or delete a group; add_gem, edit_gem, delete_gem) and "
+		.. "the main skill ('mainSkill'). They run in that order, and one wrong change refuses the whole call before "
+		.. "anything changes. Name groups by position or label and gems by position or name, as skills_get lists them. "
+		.. "Groups that come from an item, a passive or the default attack can be changed only in part, and not in a call "
+		.. "that changes the active set. What the game would not allow is still done and listed under 'blocked' "
+		.. "('alreadyBlocked': so before the call); 'warnings' lists limits such as 5 supports. The result says only what "
+		.. "changed ('changedGroups', 'deletedGroups', side bar stats); skills_get reads the rest.",
 	destructive = true,
 	modifies = true,
 	usesDialog = true,
@@ -1219,21 +1199,14 @@ local MINION_NOTE = "The build has a minion: as the gem selector does, the value
 T.Tool {
 	name = "skills_rank_supports",
 	title = "Rank gems for a skill group",
-	description = "Ranks the gems that would most improve a skill group, as the Skills tab's gem selector does with \"Sort gems "
-		.. "by DPS\": each candidate (the supports that can apply to the group's skills, and skill gems with effects on the whole "
-		.. "build) is placed in a new gem slot of the group, or in place of 'gem', and the build calculated with it. The gems the "
-		.. "game allows come first, then the selector's order (supports that apply first, then by value). 'stat' is one of the "
-		.. "selector's sort choices (Full DPS, "
-		.. "Combined DPS, Hit DPS, Average Hit, DoT DPS, Bleed DPS, Ignite DPS, Poison DPS, Effective Hit Pool; default the one "
-		.. "the Skills tab has selected); in a build with a minion, every choice but Full DPS ranks by the minion's Combined DPS, "
-		.. "as the selector does; the values are the build's, so for a group that is not the main skill (nor counted in Full "
-		.. "DPS) they only show its effects on the build, and the result's 'note' says so. 'search' narrows the candidates as the selector's search box does (part of a name, or tags "
-		.. "such as ':fire' or ':-aura'). The calculation runs a few candidates per frame, so the window keeps responding: about "
-		.. "0.3 to 2 seconds of calculation for 100 to 300 candidates, longer in the window. If the build changes meanwhile (in "
-		.. "the window or through this server), the ranking stops and says to run it again. The build is left as it was. The "
-		.. "result: the group, the gem replaced, the stat and its current value, 'room' (supports that still fit, by attribute), "
-		.. "and the candidates with the value each would give, the change, and why the game would not allow one ('blocked'), in pages. "
-		.. "For the best set of supports of a skill use skills_best_supports.",
+	description = "Ranks the gems that would improve a skill group most, one gem at a time, as the gem selector's \"Sort "
+		.. "gems by DPS\" does: each candidate (supports, and skill gems that affect the whole build) is put in a new slot, "
+		.. "or in place of 'gem', and the build calculated with it. For the best set of supports of a skill use "
+		.. "skills_best_supports instead. The values are the build's: for a group that is neither the main skill nor in Full "
+		.. "DPS they show only its effect on the build, and 'note' says so. The result: each candidate's value, the change, "
+		.. "and why the game would not allow it ('blocked'; those come last), and 'room', the supports that still fit, by "
+		.. "attribute. Takes about 0.3 to 2 seconds of calculation for 100 to 300 candidates, longer in the window, and "
+		.. "stops if the build changes. Nothing is changed.",
 	readOnly = true,
 	idempotent = true,
 	input = {
@@ -1689,21 +1662,13 @@ end
 T.Tool {
 	name = "skills_minions",
 	title = "Manage the spectre and beast libraries",
-	description = "The spectre and beast libraries, as the Manage Spectres... and Manage Beasts... buttons open them: the monsters "
-		.. "the build's Spectre and Companion skills choose from (pick one for the main skill with skills_set mainSkill.minion). "
-		.. "'list' reads the build's spectres and beasts (or one 'library'). 'search' lists the monsters a library offers, as its "
-		.. "dialog filters them: 'search' text in names, skills or both ('searchMode'), the monster types shown (spectre library "
-		.. "only; the beast library offers only beasts), 'showAll' (as the Show All checkbox: by default only the monsters Path "
-		.. "of Building recommends), and the sort dropdown's order. Each monster comes with what the library shows: its row's "
-		.. "tooltip (reservations, category, life and other multipliers, resistances, base damage, attack and movement speed, "
-		.. "skills, where it spawns) and the stats panel's life, energy shield, armour, evasion and block at 'gemLevel' (the "
-		.. "Gem Level box, default " .. LIBRARY_GEM_LEVEL .. "), in pages. 'add' and 'remove' change the build's library with "
-		.. "the dialog's Add and Remove buttons and its Save; name monsters by name or by id (several monsters share a name: "
-		.. "give the id then). Every monster is checked on the dialog's copy of the library before Save, so one unknown, "
-		.. "one already in the library or one not in it refuses the whole call before anything changes. 'add' finds every "
-		.. "monster the library offers, recommended or not. A Spectre or Companion skill whose monster is removed is left as "
-		.. "Path of Building leaves it. The result of add and remove is the library after the change, with the side bar stats "
-		.. "that moved.",
+	description = "The monsters the build's Spectre and Companion skills can use: its spectre and beast libraries. "
+		.. "'list' reads them; 'search' finds monsters to add, with what the library shows of each (reservation, life and "
+		.. "resistances, damage, speeds, skills, where it spawns) at 'gemLevel', by default only those Path of Building "
+		.. "recommends ('showAll' for every one). 'add' and 'remove' change a library; name monsters by name, or by id when "
+		.. "several share it. One that is unknown, already there or not there refuses the whole call. Then choose the "
+		.. "monster for the main skill with skills_set ('mainSkill.minion'). The result of add and remove is the library "
+		.. "after the change, with the side bar stats that moved.",
 	destructive = true,
 	modifies = true,
 	usesDialog = true,
@@ -2512,18 +2477,15 @@ end
 T.Tool {
 	name = "skills_best_supports",
 	title = "Find the best set of supports",
-	description = "Finds the best set of supports for one skill: which supports together give the most of one stat, among "
-		.. "those the character can use. Every support needs 5 of its attribute, added up over the whole character; it also "
-		.. "keeps to levels, Spirit, what the skill may cost, one support of a category and the limit on lineage supports. By "
-		.. "default the set has as many supports as the skill has now (5 if it has none), as Path of Building does not know how "
-		.. "many support sockets a gem has. A support the skill has stays where new ones would add less than 1%. The skill is "
-		.. "measured by its own numbers, also when it is not the main skill. The "
-		.. "result: the set, with what each support adds, the game's text for it and the best one to take in its place; what "
-		.. "goes; what the skill costs now and with the set; and 'groups', ready for simulate and skills_set. It weighs only "
-		.. "'stat': tell the user what the cost becomes, and any condition or price in a support's text, which Path of Building "
-		.. "may count as always met (Concoct's flask charges, for one). It takes a few seconds, by Full DPS up to half a minute, "
-		.. "a little every frame, so the window keeps responding, and stops if the build changes. Nothing changes until "
-		.. "skills_set gets 'groups'.",
+	description = "Finds the best set of supports for one skill: those that together give the most of one stat, among "
+		.. "the ones the character can use (5 of a support's attribute for each, level, Spirit, what the skill may cost, one "
+		.. "of a category, the limit on lineage supports). Use it before skills_rank_supports. A support the skill has stays "
+		.. "where new ones would add less than 1%. The skill is measured by its own numbers, also when it is not the main "
+		.. "skill. The result: what each support adds, its text and the best one in its place, what goes, what the skill "
+		.. "costs now and with the set, and 'groups', ready for simulate and skills_set. It weighs only 'stat': tell the "
+		.. "user what the cost becomes, and any condition or price in a support's text, which Path of Building may count as "
+		.. "always met. Takes a few seconds, by Full DPS up to half a minute, and stops if the build changes. Nothing is "
+		.. "changed.",
 	readOnly = true,
 	idempotent = true,
 	input = {

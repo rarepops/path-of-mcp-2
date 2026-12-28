@@ -196,11 +196,12 @@ local LIST_DESCRIPTION = "Path of Building does not store loadouts: the dropdown
 T.Tool {
 	name = "loadouts_get",
 	title = "Read the loadouts",
-	description = "Reads the open build's loadouts as the top bar's Loadouts dropdown lists them. " .. LIST_DESCRIPTION .. " "
-		.. "Each loadout has its position, name, and the tree (by index, as tree_get), item set, skill set and configuration set "
-		.. "(by id) it switches to, with their titles. Also the active loadout (the one whose tree and sets are all active; "
-		.. "none when they are not those of one loadout), the active tree and sets, and the trees and sets no loadout uses "
-		.. s_format("(at most %d of each kind; 'more' counts the others).", UNASSIGNED_LIMIT),
+	description = "Reads the open build's loadouts: a passive tree, an item set, a skill set and a configuration set "
+		.. "that go together. Path of Building makes them from titles: a tree and the sets that share its title (a kind with "
+		.. "only one set goes with every tree), or that share a {tag} in their titles ('tagged'; the Manage dialog does not "
+		.. "list those). Each comes with its position, name, and the tree and sets it switches to. Also the active loadout "
+		.. "(none when the active tree and sets are not one loadout's), the active tree and sets, and those no loadout uses. "
+		.. "loadouts_set switches and changes them.",
 	readOnly = true,
 	idempotent = true,
 	maxBytes = 48 * 1024,
@@ -406,22 +407,14 @@ end
 T.Tool {
 	name = "loadouts_set",
 	title = "Change the loadouts",
-	description = "Manages the open build's loadouts as the top bar's Loadouts dropdown and its Manage dialog do. " .. LIST_DESCRIPTION
-		.. " 'switch' makes a loadout's tree and sets the active ones, as choosing it in the dropdown. 'new' creates a "
-		.. "new empty tree, item set, skill set and configuration set titled 'name'; 'copy' copies a loadout's tree and sets "
-		.. "to 'name'; 'custom' makes one titled 'name' from copies of a chosen tree ('tree', by index or title) and sets "
-		.. "('itemSet', 'skillSet', 'configSet', by id or title; a new empty one for each not given), as the dialog's "
-		.. "New/Copy Custom; the new loadout becomes the active one. 'rename' retitles a loadout's tree and sets (a kind's "
-		.. "only set too). 'delete' removes a loadout's tree and sets (not a kind's only set), only when the dialog lists "
-		.. "others, and switches to the loadout before it (the window's confirmation is answered, so only when the user "
-		.. "asked). 'sync' rebuilds the list from the titles, as the dropdown's Sync. copy and rename default to the active "
-		.. "loadout; rename, copy and delete only take the loadouts the Manage dialog lists (not tagged ones). Name a loadout "
-		.. "by name or position (loadouts_get). Names as the dialog's box takes them: not blank, at most 100 bytes, no "
-		.. "tree's title already; a {tag} in the name (as 'title {tag}') makes a tagged loadout. Everything is checked before "
-		.. "anything changes. The result lists the "
-		.. "loadouts afterwards as loadouts_get's first page, any loadouts the change took apart ('note'), and the side bar "
-		.. "stats that moved. Loadout changes have no undo, as in "
-		.. "the window; other set changes are made with the Tree, Items, Skills and Configuration tools.",
+	description = "Manages the open build's loadouts (loadouts_get says what they are): 'switch' makes a loadout's tree "
+		.. "and sets the active ones; 'new' creates one with an empty tree and sets; 'copy' copies one; 'custom' makes one "
+		.. "from copies of the tree and sets you name, empty ones for those left out; 'rename' and 'delete' act on a "
+		.. "loadout's tree and sets, but delete keeps a kind's only set (delete only when the user asked); 'sync' rebuilds "
+		.. "the list from the titles. A new loadout becomes the active one; copy and rename default to the active one. "
+		.. "Rename, copy and delete do not take tagged loadouts; a {tag} in a new name makes one. What cannot be done "
+		.. "refuses the call before anything changes. The result lists the loadouts afterwards, any the change took apart "
+		.. "('note') and the side bar stats that moved. Loadout changes have no undo.",
 	destructive = true,
 	modifies = true,
 	usesDialog = true,

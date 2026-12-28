@@ -1033,20 +1033,14 @@ local SECTIONS = { "tree", "items", "skills", "calcs", "config" }
 T.Tool {
 	name = "compare_get",
 	title = "Read the Compare tab",
-	description = "Reads the Compare tab: the builds compared with the open one (number, label, class, ascendancy, level, "
-		.. "their tree, item, skill and configuration sets and their main skill, which one the tab shows), and the Summary "
-		.. "view's stats for one of them, as the tab writes them (yours, the comparison's, the difference). 'sections' adds "
-		.. "the tab's other views: 'tree' (keystones, notables, ascendancy passives and jewel sockets only one side has, "
-		.. "small passives counted, passives both have in another weapon set (0 = main tree) or with another attribute; "
-		.. "every differing passive in pages with treeNodes; jewels are under items), 'items' (each slot's item on both sides "
-		.. "(name, base, rarity) and the tab's mark: (match) = same name, (different), (missing) = only the comparison has "
-		.. "one, (extra) = only yours; jewel sockets by label and node id), 'skills' (skill groups paired as the tab pairs "
-		.. "them, gems marked '+' only on that side and '-' only on the other), 'calcs' (the Calcs rows with both values, a "
-		.. "subsection's own line without a label, filtered by calcsFilter, in pages) and 'config' (Configuration options with "
-		.. "both values as their controls show them; configShowAll as 'Show All Configurations'). Everything lists only what "
-		.. "differs unless onlyDifferences is false (the tree only counts the passives both have). 'itemSlot' gives "
-		.. "one slot's items in full, mod lines marked as the expanded Items view marks them. The tab's own view is left as "
-		.. "it is. Add comparisons with compare_set.",
+	description = "Compares the open build with another (a guide's, a saved build, a copy of itself) that compare_set "
+		.. "added: lists the comparisons with their class, level, sets and main skill, and the stats of both sides with the "
+		.. "difference. 'sections' adds more: 'tree' (passives and jewel sockets only one side has), 'items' (each slot on "
+		.. "both sides: (match), (different), (missing) = only the comparison has one, (extra) = only yours), 'skills' "
+		.. "(groups in pairs, gems '+' only on that side, '-' only on the other), 'calcs' (rows of the Calcs tab) and "
+		.. "'config' (Configuration options). Only what differs is listed unless 'onlyDifferences' is false. 'itemSlot' "
+		.. "gives one slot's items in full. Copy something over with compare_copy; see what each difference is worth with "
+		.. "compare_power.",
 	readOnly = true,
 	idempotent = true,
 	input = {
@@ -1222,17 +1216,12 @@ end
 T.Tool {
 	name = "compare_copy",
 	title = "Copy from a comparison",
-	description = "Copies from a comparison (compare_set adds them) into the open build, as the Compare tab's buttons do. "
-		.. "'tree' adds the comparison's active passive tree to the tree list as '<title> (Compared)', without its jewels "
-		.. "(\"Copy tree\"); with 'use' it also becomes the active tree (\"Copy and use\"). 'item' adds the comparison's item in "
-		.. "'slot' to the item list (\"Copy\"); with 'use' it is also equipped in that slot (\"Equip\"), refused when the open "
-		.. "build does not show the slot (Ring 3 without the extra ring slot, a jewel socket its tree does not allocate) or it "
-		.. "does not take the item; as the window's Equip, a weapon swap slot takes it whichever weapon set the Items tab "
-		.. "shows. 'config' copies the comparison's Configuration options into the open build's active "
-		.. "configuration set (\"Copy Config from Compare Build\"); as the button, options only the open build has are kept, "
-		.. "and the result lists the options changed and those still different. The build is marked unsaved and statChanges "
-		.. "lists what changed. An item copy can be undone with Ctrl+Z in the Items tab; as in the window, a tree or "
-		.. "configuration copy adds no undo step of its own.",
+	description = "Copies something from a comparison (compare_set adds them) into the open build: its active passive "
+		.. "tree as a new tree ('tree', without its jewels; with 'use' it becomes the active one), the item in one of its "
+		.. "slots ('item'; with 'use' it is equipped there too, refused when the open build does not show that slot or the "
+		.. "slot does not take it), or its Configuration options ('config', into the active configuration set; options only "
+		.. "the open build has stay). The build is marked as unsaved, and the result lists what changed and the side bar "
+		.. "stats that moved. Ctrl+Z undoes an item, not a tree or a configuration.",
 	destructive = true,
 	modifies = true,
 	input = {
@@ -1363,15 +1352,12 @@ end
 T.Tool {
 	name = "compare_power",
 	title = "Compare Power Report",
-	description = "Works out the Compare tab's Power Report for one metric: how much the open build's metric would change with "
-		.. "each thing the comparison has and it lacks, one at a time: passives (with the points to reach them and the change "
-		.. "per point), items in the same slot (jewels in the same socket, or the best of the open build's sockets), skill "
-		.. "groups, support gems of the comparison's main skill group added to the open build's main group, and Configuration "
-		.. "options set as the comparison has them. 'metric' is a label or stat from the report's metric list (Full DPS, Life, "
-		.. "Effective Hit Pool, ...; default Full DPS); 'categories' as its check boxes (default all; [] measures nothing). Rows with no change are "
-		.. "left out, as in the tab; percentages are scaled by 100 as the tab shows them. It calculates the open build once per "
-		.. "row, a little every frame, so the window keeps responding, and stops if either build changes meanwhile. One runs "
-		.. "at a time. The tab's own report, metric and check boxes are left as they are; both builds are left as they were.",
+	description = "Works out what each difference from a comparison is worth to the open build, for one metric: how "
+		.. "much it would change with each thing the comparison has and the open build lacks, one at a time: passives (with "
+		.. "the points to reach them), items, skill groups, support gems of the main skill group and Configuration options. "
+		.. "As in the Compare tab's Power Report, percentages are scaled by 100, and rows that change nothing are left out. "
+		.. "It calculates the build once per row, a little every frame; one runs at a time, and it stops if either build "
+		.. "changes. Nothing is changed.",
 	readOnly = true,
 	idempotent = true,
 	input = {

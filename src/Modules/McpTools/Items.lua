@@ -376,25 +376,14 @@ local TOOLTIP_INPUT = {
 T.Tool {
 	name = "items_get",
 	title = "Read the Items tab",
-	description = "Reads the Items tab of the open build, in the active item set: the item in each slot the window shows "
-		.. "(id, name, rarity, base, quality, rune and jewel sockets, the runes and other augments in them, and the mod lines "
-		.. "as the item's tooltip shows them: a flask's or charm's effect, enchant, rune, implicit and explicit; a line the "
-		.. "calculation leaves out ends in '(disabled)' or '(not supported by Path of Building)'; crafted, desecrated and "
-		.. "fractured lines say so, and magic and rare items with all modifiers known give 'freePrefixes' and 'freeSuffixes'), with the slot's label where "
-		.. "the window shows another (jewel sockets, the passive tree's 'Socket #n'), its note, and whether each flask and "
-		.. "charm is on. Also the empty slots shown, the weapon set the window shows (1, 2, or 3 with 'Gain an additional Weapon Set'; the "
-		.. "other sets' items are listed too, marked 'otherWeaponSet', and their empty slots apart), the belt's charm limit and the charms past it "
-		.. "('charmNotCounted'), the character's rune slots when the build can tattoo runes, and the item sets. An item in a "
-		.. "slot the window hides (a third ring without the extra ring slot, a jewel in a passive tree socket not allocated or "
-		.. "in a socket its item no longer has) is marked 'hidden': Path of Building leaves it out. The build's other items "
-		.. "come in pages, each with where else it is used (another item set, another passive tree). 'text' adds one item's text, "
-		.. "'variants' one item's variant dropdowns. 'tooltip' adds one item's tooltip as the window shows it when hovered (a build "
-		.. "item, or a new item's text, a unique or rare template taken as pasting or double clicking does, which the build does "
-		.. "not get): its lines, and each comparison it makes ('Equipping this item in Ring 1 will give you:', a flask's or charm's "
-		.. "'Activating...') with its slot, the item it replaces and how many side bar stats it changes; only the comparisons "
-		.. "that change something have lines. With 'slot', only a slot the window shows and that takes the item. "
-		.. "Each comparison is a full calculation. The stat differences show even when the window has them off (Ctrl+D), and "
-		.. "'statDifferencesOff' says so; the skill an item grants has no tooltip of its own here, as without Shift.",
+	description = "Reads the Items tab of the open build, in the active item set: the item in each slot (id, name, "
+		.. "rarity, base, quality, sockets, runes and mod lines as its tooltip shows them), the empty slots, the weapon set "
+		.. "shown ('otherWeaponSet' marks what is in the others), charms past the belt's limit ('charmNotCounted'), the "
+		.. "character's rune slots, the item sets, and the build's other items, in pages, with where each is used. An item "
+		.. "in a slot the window hides is marked 'hidden' and does not count. Magic and rare items give 'freePrefixes' and "
+		.. "'freeSuffixes' when all their modifiers are known. 'text' adds one item's text, 'variants' one item's variant "
+		.. "choices, and 'tooltip' one item's tooltip, a new item's too, with what equipping it in each slot would change. "
+		.. "Read it before items_set. To compare several items use items_compare.",
 	readOnly = true,
 	idempotent = true,
 	maxBytes = T.DEFAULT_MAX_BYTES + ITEM_TEXT_LONGEST,
@@ -1437,40 +1426,14 @@ local CHANGE_PROPERTIES = {
 T.Tool {
 	name = "items_set",
 	title = "Change items, item sets and weapon sets",
-	description = "Item sets: 'set' switches the active set, creates one, copies one with its items (both make the new set "
-		.. "active), renames or deletes one (never the last), as the set selector and the Manage dialog do; name a set by id or "
-		.. "title, and give the id when two share a title. Titles are not blank and at most " .. T.SET_TITLE_LIMIT .. " bytes; "
-		.. "as in the window, the build's loadouts list follows the sets. 'weaponSet' shows Weapon Set I, II or III, as its buttons "
-		.. "do (III only when the build has 'Gain an additional Weapon Set', as the window shows its button); Path of Building "
-		.. "calculates with the main skill's weapon set, so the stats follow the switch when the main skill is in that set too, and the side bar stats that moved say so. The set action runs first, then "
-		.. "the weapon set, then the changes, in the set left active; all are checked together before anything changes. "
-		.. "Changes the open build's items in that item set with the Items tab's own paths, one change after "
-		.. "another ('changes', at most 30): 'add' a new item from its text (as pasting it does, without equipping it); 'equip' a "
-		.. "build item (by id or name), a new item's text, or a unique or rare template from Path of Building's lists (by name, "
-		.. "as a double click there takes it, with its variants) into a slot, or into the first empty slot that takes it outside the "
-		.. "passive tree (as 'Add to build'); 'unequip' a slot; 'delete' a build item, as the item list's Delete (it leaves every "
-		.. "item set and passive tree; the window takes back the sockets a jewel was in in the other passive trees, and 'note' "
-		.. "says so; 'wasIn' says where it was used); 'activate' turns a flask or charm on or off; 'character_rune' chooses the rune in "
-		.. "one of the character's rune slots, among those its list offers, when the window shows them; 'edit' changes a build "
-		.. "item with the editor's own controls and saves it as its Save does (the item changes in every item set that uses it; "
-		.. "'usedIn' names them): variants by the dropdowns items_get's 'variants' lists, rune and jewel socket counts, the "
-		.. "runes in its sockets (only those the editor offers for the item), quality, catalyst and its quality, each only "
-		.. "where the editor shows it; or a whole new text, as the Edit dialog's Save, keeping the item's id and slots. The "
-		.. "item the user has open in the editor is put back afterwards. A new item's text goes through what pasting it does: an unknown "
-		.. "base is refused, quality is normalised, and the anoint and runes of the item in the slot are copied ('copyAugments'; "
-		.. "the result's 'copied' says what). Only slots the window shows and lets the item into are used: a slot it hides (Ring 3 "
-		.. "without the extra ring slot, a jewel socket whose passive or item is not there, the other weapon set) or that does "
-		.. "not take the item is refused, naming the slots it goes in. Ring 3 and the character's rune slots show only as the "
-		.. "calculation finds them, so a call that equips, unequips, edits or deletes items before them, changes the active "
-		.. "set or switches the weapon set refuses them: use a second call. The item a slot held stays in the build ('replaced'); the "
-		.. "window lets one item be in several slots ('alsoIn'). What the game would not allow is done as asked and listed: "
-		.. "under 'blocked' what the call brings about, and why an item put in could not exist; under 'alreadyBlocked' what was "
-		.. "so before. Every change is checked first: one wrong change refuses the whole call before anything "
-		.. "changes. Each change can be undone with Ctrl+Z in the window. 'notes' says what Path of Building did on its own "
-		.. "(an item taken out of a slot it no longer fits). The result says only what changed, and items_get reads the rest: "
-		.. "'changedSlots' has each slot that holds something else or is in another state (a new or edited item whole, as "
-		.. "items_get gives it; one the build had before by id and name; a slot left empty, or new and empty, as 'empty'), "
-		.. "'changedItems' the new and edited items in no slot, and the side bar stats that moved.",
+	description = "Changes the open build's items: item sets ('set'; a new or copied set becomes the active one), the "
+		.. "weapon set shown ('weaponSet') and items ('changes', one after another): add, equip, unequip, delete (from every "
+		.. "set), edit (in every set that uses it: variants, runes, sockets, quality, catalyst, or a whole new text), "
+		.. "activate a flask or charm, choose a character rune. They run in that order, and one wrong change refuses the "
+		.. "whole call. An item goes into 'slot' or the first empty slot that takes it; the one it replaces stays in the "
+		.. "build ('replaced'). Another weapon set's slots need that 'weaponSet' in the call. What the game would not allow "
+		.. "is still done and listed under 'blocked' ('alreadyBlocked': so before the call). The result says only what "
+		.. "changed ('changedSlots', 'changedItems', side bar stats); items_get reads the rest. Ctrl+Z undoes each change.",
 	destructive = true,
 	modifies = true,
 	usesDialog = true,
@@ -1655,19 +1618,14 @@ end
 T.Tool {
 	name = "items_db_search",
 	title = "Search the unique and rare template lists",
-	description = "Searches Path of Building's unique database ('database' left out, or 'unique') or its rare templates ('rare') "
-		.. "with the Items tab's list filters, each by the label its dropdown shows: slot, type, and for uniques league, "
-		.. "requirement and source; 'search' with 'searchMode' (Anywhere, Names, Modifiers), as the search box. The tab's own "
-		.. "lists keep the filters the user left. 'sort' (uniques only) is one of the list's 'Sort by' choices, Name or a stat "
-		.. "such as Full DPS or Life: as the list does, each item is calculated in every slot it fits (a flask or charm "
-		.. "turned on), a few per frame so the window keeps responding, and the answer comes when all are done: about 2 seconds "
-		.. "of calculation for all the uniques, under one for a slot's, longer in the window. One stat sort runs at a time; if "
-		.. "the build changes meanwhile (or another build opens), the sort stops and says to run it again. The result: name, "
-		.. "base, type, league, source, level requirement, how many variants, 'blocked' (the level and attributes the character "
-		.. "lacks for it now), and the value the list sorts by (damage taken "
-		.. "is negated there, so that less sorts first), in pages of 25; 'text' adds one item's text, 'variants' one item's "
-		.. "variant dropdowns. Add or equip "
-		.. "one with items_set ('unique' or 'rare', with its 'variants'). Refused while Path of Building is still loading the lists.",
+	description = "Searches Path of Building's own lists of unique items (the default) and rare templates ('database' "
+		.. "rare), with the Items tab's filters (slot, type, league, requirement, source) and search box. 'sort' by a stat "
+		.. "such as Full DPS or Life calculates each unique in every slot it fits and gives the best first: about 2 seconds "
+		.. "of calculation for all of them, longer in the window, and it stops if the build changes. The result, in pages: "
+		.. "name, base, type, league, source, level, number of variants, 'blocked' (the level and attributes the character "
+		.. "lacks for it now) and the value sorted by (damage taken is negated, so that less comes first). 'text' adds one "
+		.. "item's text, 'variants' one item's variant choices. Equip one with items_set ('unique' or 'rare', with its "
+		.. "'variants'), or try it with simulate.",
 	readOnly = true,
 	idempotent = true,
 	maxBytes = T.DEFAULT_MAX_BYTES + ITEM_TEXT_LONGEST,

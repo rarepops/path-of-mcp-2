@@ -175,24 +175,13 @@ end
 T.Tool {
 	name = "simulate",
 	title = "Simulate a change",
-	description = "Works out what a change would do to the open build, without making it, with Path of Building's own "
-		.. "calculator, as its tooltips work out an item, a rune, a flask or a charm. One item ('equip', as an items_set "
-		.. "'equip' change: a build item, a new item's text, a unique or a rare template, in a slot or the first empty one that "
-		.. "takes it) or one slot emptied ('unequip') or one character rune ('characterRune'), since the calculator compares one "
-		.. "slot at a time; with it, flasks and charms turned on or off ('toggle'), and passives removed and allocated ('remove', "
-		.. "'allocate', as tree_set takes them: weapon sets, attributes, choices, the shortest path, the passives that depend on a removed "
-		.. "one, another ascendancy of the class), worked out on a copy of the tree as the tree selector's tooltip works out "
-		.. "another tree; and Configuration options ('config', as config_set's 'options' takes them), set in the active "
-		.. "configuration set for the calculation only, as the Configuration tab's tooltips work an option out. Skill groups and "
-		.. "gems ('groups', as skills_set takes them) are changed on a copy of the Skills tab and reported as skills_set reports "
-		.. "them. 'mainSkill' measures by another group, active skill, stat set or part, before and after, without switching to "
-		.. "it; alone with 'fields', it reads another skill's numbers. Everything is "
-		.. "checked as items_set, tree_set, config_set and skills_set check it before anything is worked out, and one change that cannot be "
-		.. "made, or a value the window would not take, refuses the call. The result: what was simulated (for passives, what was added, removed and "
-		.. "moved, the attributes and choices changed, the jewels left in sockets taken off, and the top bar's point counter afterwards), the side bar stats that change as Path of Building's "
-		.. "tooltips word them ('statChanges'), what the game would not allow after the changes ('blocked'; what it did not allow "
-		.. "before them and still does not is under 'alreadyBlocked'), and the 'fields' "
-		.. "asked for before and after, unrounded. Nothing in the build or the window changes.",
+	description = "Works out what a change would do to the open build without making it: one item equipped or one slot "
+		.. "emptied, one character rune, flasks and charms on or off, passives removed and allocated, Configuration options, "
+		.. "skill groups and gems, alone or together. Also reads another skill's numbers ('mainSkill' alone with 'fields'). "
+		.. "Nothing in the build or the window changes. A change that cannot be made refuses the whole call and says why. "
+		.. "Returns the side bar stats that change ('statChanges'), the 'fields' asked for before and after, the passives "
+		.. "and points it took, and 'blocked': what the game would not allow after the change ('alreadyBlocked': what it did "
+		.. "not allow before either).",
 	readOnly = true,
 	idempotent = true,
 	input = SIMULATE_INPUT,
@@ -323,15 +312,14 @@ end
 T.Tool {
 	name = "items_compare",
 	title = "Compare items for a slot",
-	description = "Compares items for the open build: each is put in its slot in turn and worked out with Path of Building's own "
-		.. "calculator, without changing the build. Items come as simulate's 'equip' takes them: the text copied from the game "
-		.. "or the trade site, or written by hand in that form, a build item, a unique or a rare template. The result lists "
-		.. "them best first, those the game would not allow last, each with its place in your list, the slot, what it "
-		.. "replaces, 'gain' and 'stats' (how far it moves the goals), 'statChanges' as simulate words them, 'lost' (what the "
-		.. "build has and needs and would lose) and 'blocked'. Goals are the weights given, else the build's saved Trader "
-		.. "weights, else Full DPS 1 and Effective Hit Pool 0.5. Without a slot, an item is tried in every slot that takes it "
-		.. "and its best one counts. Path of Building knows no prices: weigh those yourself. Takes a little every frame, so "
-		.. "the window keeps responding, and stops if the build changes.",
+	description = "Compares up to 20 items for the open build with Path of Building's own calculator, without changing "
+		.. "it: each is put in its slot in turn. Items come as simulate's 'equip' takes them: text copied from the game or "
+		.. "the trade site, or written in that form, a build item, a unique or a rare template. The result lists the best "
+		.. "first and those the game would not allow last, each with its place in your list, the slot, what it replaces, "
+		.. "'gain' and 'stats' (how far it moves the goals), 'statChanges', 'lost' (what the build has and needs and would "
+		.. "lose) and 'blocked'. Goals are the weights given, else the build's saved Trader weights, else Full DPS 1 and "
+		.. "Effective Hit Pool 0.5. Without a slot, an item's best slot counts. Path of Building knows no prices: weigh "
+		.. "those yourself. Stops if the build changes.",
 	readOnly = true,
 	idempotent = true,
 	input = {

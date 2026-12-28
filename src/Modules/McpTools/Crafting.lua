@@ -1090,22 +1090,15 @@ end
 T.Tool {
 	name = "items_craft",
 	title = "Craft an item",
-	description = "Crafts an item with the Items tab's own crafting and returns its text; nothing in the build or the Items tab "
-		.. "changes (try the item with simulate, equip it with items_set 'text'). Every action but 'bases' and 'create' starts "
-		.. "from an item: its text ('item', as a previous call returns it) or the item in a slot of the open build ('slot'); with "
-		.. "a slot the item is compared in that slot, else where Path of Building compares it. Actions: 'bases' ('Craft item...' "
-		.. "base types, or the bases of 'base_type' or matching 'search'); 'create' (a new item of 'base', 'rarity' Rare by "
-		.. "default, optional 'name'; magic and rare ones are crafted items, with prefix and suffix dropdowns); 'affix' (a crafted "
-		.. "item's prefix or suffix dropdown: 'affix_type', 'affix_index' (default the first empty), 'modifier' by label or mod "
-		.. "id, 'tier' 1 the best, 'roll' 0 to 1, or 'remove'); 'modifier' ('Add modifier...' on a magic or rare item: 'source' "
-		.. "Prefix, Suffix (items not crafted), Essence, Desecrated, Rune-Influenced, Bloodmarked, Emotion (jewels) as the dialog offers "
-		.. "them for the item, then 'modifier' by label or id (Bloodmarked ones by label; they come fractured); or 'custom' with a line); 'anoint' ('Anoint...' on amulets and "
-		.. "anointable items: 'notable' by name, 'anoint_slot', or 'remove'). Left without 'modifier' or 'notable', an action "
-		.. "lists its options instead, in pages, narrowed by 'search'; 'sort_by' a stat (Full DPS, Life, Energy Shield, ...) "
-		.. "orders them as the dialogs' Sort by does, calculating the build with each option, a little every frame (anoints "
-		.. "and long lists take a few seconds), and gives each option's value and change; damage taken is negated so that "
-		.. "less sorts first. One sort runs at a time; if the build changes meanwhile it stops and says to run it again. "
-		.. "'blocked', on options and results, says what the game would not allow; options without it come first.",
+	description = "Crafts an item as the Items tab's own crafting does and returns its text; nothing in the build "
+		.. "changes (try it with simulate, equip it with items_set 'text'). 'bases' lists base types and 'create' makes a "
+		.. "new item of one; then, from an item's text ('item') or the item in a slot, 'affix' sets a prefix or suffix, "
+		.. "'modifier' adds one from a 'source' (Prefix, Suffix, Essence, Desecrated, Rune-Influenced, Bloodmarked or "
+		.. "Emotion, as the item takes them; or 'custom', a line of your own) and 'anoint' anoints. Without 'modifier' or "
+		.. "'notable' an action lists its options instead, narrowed by 'search'; 'sort_by' a stat orders them by what each "
+		.. "would give (a few seconds for long lists; damage taken is negated, so that less comes first) and stops if the "
+		.. "build changes. 'blocked', on options and results, says what the game would not allow; options without it come "
+		.. "first.",
 	readOnly = true,
 	idempotent = true,
 	usesDialog = true,
@@ -1610,16 +1603,14 @@ end
 T.Tool {
 	name = "items_wishlist",
 	title = "What to look for in a slot",
-	description = "What to look for in an item slot, and which slot to upgrade first: builds the rare item that would do "
-		.. "most for the build, choosing its modifiers by calculating the build with each as the Items tab's crafting offers "
-		.. "them, at a 'quality' (tier and roll). Goals are the weights given, else the build's saved Trader weights, else Full "
-		.. "DPS 1 and Effective Hit Pool 0.5 (Combined DPS with no Full DPS skill). What the build has and needs is kept "
-		.. "unless giving it up gains clearly more: attribute requirements, unreserved Spirit, Mana and Life, resistances up "
-		.. "to their maximum and movement speed; what an item does not keep is named in 'lost'. With 'slot': the item, what "
-		.. "each modifier gives, the next best ones, and the same ones at their best rolls; without it, every gear slot and "
-		.. "jewel socket, the biggest gain first. The worn item's anoint and runes are kept; flasks and charms are left out; "
-		.. "uniques are found with items_db_search. "
-		.. "Takes 1 to 2 seconds a slot (20 to 30 for all), one search or sort at a time, and stops if the build changes.",
+	description = "What to look for in an item slot, and which slot to upgrade first: builds the rare item that would "
+		.. "do most for the build, choosing its modifiers by calculating the build with each, at a 'quality' (tier and "
+		.. "roll). With 'slot': the item, what each modifier gives, the next best ones, and the same ones at their best "
+		.. "rolls; without it, every gear slot and jewel socket, the biggest gain first. Goals are the weights given, else "
+		.. "the build's saved Trader weights, else Full DPS 1 and Effective Hit Pool 0.5. What the build has and needs "
+		.. "(attributes, Spirit, Mana, Life, resistances, movement speed) is kept unless giving it up gains clearly more; "
+		.. "'lost' names it. The worn item's anoint and runes are kept. Flasks and charms are left out; find uniques with "
+		.. "items_db_search. Takes 1 to 2 seconds a slot, 20 to 30 for all, and stops if the build changes.",
 	readOnly = true,
 	idempotent = true,
 	maxBytes = WISH_MAX_BYTES,

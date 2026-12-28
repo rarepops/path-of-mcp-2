@@ -259,17 +259,14 @@ end
 T.Tool {
 	name = "tree_get",
 	title = "Read the passive tree",
-	description = "Returns the active passive tree of the open build, as the Tree tab shows it: its title, class, ascendancy and tree "
-		.. "version ('outdated' names the current version when it is older), the top bar's point counter (passives, Weapon Set 1, "
-		.. "Weapon Set 2, Weapon Set 3 when the build has it, and ascendancy points, used and available, the required level and act), Path of Building's warnings about "
-		.. "points, the allocated keystones, notables, ascendancy nodes and quest rewards ('questRewards': the counter leaves "
-		.. "them out of the passives, but one in a weapon set counts in that set's points), the nodes allocated in each weapon "
-		.. "set, the attribute nodes by the attribute chosen, the choice made on a passive with choices ('choice'; 'noChoice' when "
-		.. "it has none, as a build planner file leaves it), the ascendancy options chosen on a multiple choice node ('optionOf'), the allocated "
-		.. "jewel sockets with the Items tab's label ('Socket #n') and the jewel in them, the passives items grant ('grantedByItems': "
-		.. "anoints and other 'Allocates' lines, as the calculation adds them, with the item and slot), and the tree list (index, "
-		.. "title, class, points). Nodes come with their ids for tree_set. Pass detail 'nodes' to page through every allocated node with its "
-		.. "type, weapon set and stats (then only the tree and the nodes come back). tree_search finds nodes that are not allocated.",
+	description = "Reads the active passive tree of the open build: class, ascendancy, tree version ('outdated' when "
+		.. "there is a newer one), points used and available (passives, weapon sets, ascendancy) with warnings about them, "
+		.. "the allocated keystones, notables, ascendancy passives, quest rewards and jewel sockets with their jewels, what "
+		.. "each weapon set has, the attribute passives, the choice made on a passive with choices ('noChoice' when it has "
+		.. "none), the passives items grant ('grantedByItems'), and the tree list. Quest rewards do not count as passive "
+		.. "points, except one in a weapon set. Passives come with their ids for tree_set. 'detail' nodes gives every "
+		.. "allocated passive with its stats instead, in pages. tree_search finds passives that are not allocated; tree_plan "
+		.. "says which to take next.",
 	readOnly = true,
 	idempotent = true,
 	maxBytes = 24 * 1024,
@@ -476,18 +473,13 @@ end
 T.Tool {
 	name = "tree_search",
 	title = "Search the passive tree",
-	description = "Finds passive nodes with the Tree tab's own search: every word must appear in a node's name, stats, modifier "
-		.. "names or type (\"quoted text\" is one word; Lua patterns work; start with 'oil:' for anoint recipes). The Tree tab's "
-		.. "search box is left as it is. Filter by allocation, node type ('ascendancy' covers every ascendancy node, 'attribute' the "
-		.. "nodes that take an attribute of your choice) and weapon set (0 the main tree, 1 to 3 the nodes allocated in that weapon "
-		.. "set). Each node comes with its id, name, type, stats, whether it is allocated and in which weapon set, the points needed "
-		.. "to reach it on the shortest path (reachable false when it cannot be reached; grantedByItem for nodes an item allocates), "
-		.. "its ascendancy, for attribute nodes the attributes it offers, and for passives with choices the choices as the window's "
-		.. "dialog lists them and the one made. Quest rewards ('questReward'; 'quest' in 'types' filters them, their own type stays "
-		.. "as the tree's) stand on their own: 1 point away, as the window says; the counter leaves them out of the passives, but "
-		.. "one in a weapon set counts in that set's points. Passives a choice hides, as the Master at Arms' Warband passives, are left "
-		.. "out, as the window hides them. Allocated nodes come first, then the nearest. Without a query it lists every node passing the "
-		.. "filters. Pass the ids to tree_set.",
+	description = "Finds passives by text and filters: every word of 'query' must appear in a passive's name, stats or "
+		.. "type (\"quoted text\" counts as one word, 'oil:' at the start finds anoint recipes, Lua patterns work). Without a "
+		.. "query it lists every passive that passes the filters. Each comes with its id for tree_set, type, stats, whether "
+		.. "it is allocated and in which weapon set, the points to reach it on the shortest path ('reachable' false when it "
+		.. "cannot be), its ascendancy, the attributes an attribute passive offers, and the choices of a passive with "
+		.. "choices and the one made. Quest rewards ('quest' in 'types') stand on their own, 1 point away, and do not count "
+		.. "as passive points, except one in a weapon set. Allocated passives come first, then the nearest.",
 	readOnly = true,
 	idempotent = true,
 	maxBytes = 32 * 1024,
@@ -1262,29 +1254,15 @@ local ALLOCATE_LIST_INPUT = { type = "array", items = ALLOCATE_INPUT, maxItems =
 T.Tool {
 	name = "tree_set",
 	title = "Change the passive tree",
-	description = "Changes the active passive tree the way clicks in the Tree tab do. 'remove' takes allocated passives off, with "
-		.. "every passive that depends on them. 'allocate' takes passives with the shortest path to them, in the main tree or in "
-		.. "Weapon Set 1, 2 or 3 ('weaponSet', as Alt+scroll; 3 only with 'Gain an additional Weapon Set'); keystones and jewel sockets only in the main tree and not through "
-		.. "weapon set passives, and ascendancy passives in the main tree but for the Master at Arms ones that go only in a "
-		.. "weapon set (they need 'weaponSet'; a second one linked to the same passive in the same weapon set takes the first off), as the "
-		.. "window. Quest rewards are allocated on their own, without a path; the counter leaves them out of "
-		.. "the passives, but one in a weapon set counts in that set's points. An attribute node allocated "
-		.. "directly needs 'attribute' (as the window's dialog); the attribute nodes on a path get the last attribute chosen, "
-		.. "Strength before any; giving 'attribute' for an allocated attribute node changes it. A passive with choices allocated "
-		.. "directly needs 'choice' (as the window's dialog; those on a path get their first choice); giving 'choice' for an "
-		.. "allocated one changes it, whatever weapon set it is in, as the dialog a right click opens. A passive of another ascendancy "
-		.. "of the class switches to it, as a click does; class and ascendancy otherwise change with build_edit. To move a "
-		.. "passive to another weapon set, remove it and allocate it again in one call. Removals run first, then allocations, "
-		.. "in order; every change is checked before any is made, and one that cannot be made refuses the whole call. Passives "
-		.. "by id or exact name (tree_get, tree_search; a passive with choices also by its own name). The result lists what was "
-		.. "added (with weapon set, attribute and choice), removed and moved, the attributes and choices changed, the top bar's "
-		.. "point counter and Path of Building's point warnings, and the side bar's changes. "
-		.. "Each change can be undone with Ctrl+Z in the Tree tab. 'tree' runs first and manages the tree list as the window "
-		.. "does: switch the active tree, create a new one or copy one (the active tree stays as it was, as in the window), "
-		.. "rename, delete (the window's confirmation is answered, so only when the user asked), or convert the active tree "
-		.. "when it is of an older version, keeping the old one as the button above it does unless 'replaceOld' (the result lists "
-		.. "the passives the conversion did not keep); the passive changes then "
-		.. "apply to the tree it leaves active. Tree list changes have no undo, as in the window.",
+	description = "Changes the active passive tree: 'remove' takes passives off, with every passive that depends on "
+		.. "them; 'allocate' takes passives with the shortest path to them, in the main tree or a weapon set. Removals run "
+		.. "before allocations, and one change that cannot be made refuses the whole call. Quest rewards need no path. On a "
+		.. "path, attribute passives get the last attribute chosen and passives with choices their first one; to choose, "
+		.. "allocate them by name. A passive of another ascendancy of the class switches to it. 'tree' manages the tree list "
+		.. "and runs first: switch, new, copy, rename, delete (only when the user asked) or convert an older tree. A new or "
+		.. "copied tree is not active until a second call switches to it, and passives change in the active one. The result "
+		.. "lists what changed, the points and the side bar stats that moved. Ctrl+Z undoes passive changes, not tree list "
+		.. "changes.",
 	destructive = true,
 	modifies = true,
 	usesDialog = true,
@@ -1477,18 +1455,13 @@ end
 T.Tool {
 	name = "tree_node_power",
 	title = "Node power report",
-	description = "Works out the Tree tab's Power Report for one stat, as 'Show Node Power' and 'Show Power Report' do: for "
-		.. "every passive, how much the stat changes by allocating it alone ('power'), the change per point spent on the path to it "
-		.. "('perPoint') and the points needed ('points'); with filter 'allocated', the change from removing each allocated passive "
-		.. "(negative: the largest loss first). As the report, unallocated passives that would not raise the stat are left out, and "
-		.. "percentages are scaled by 100 as it shows them. 'stat' is a label or output key from the Tree tab's node power list "
-		.. "(Full DPS, Combined DPS, Life, Energy Shield, Total EHP...; default the one the Tree tab has chosen, or Combined DPS); "
-		.. "'current' is the build's value as calculated, unscaled. 'maxDepth' limits it to passives within that many points, as the "
-		.. "window's depth list (0 for All; default the Tree tab's choice). It calculates the build once per passive, a little every "
-		.. "frame, so the window keeps responding; on real builds the whole tree takes 7 to 18 seconds of calculation, longer in "
-		.. "the window (less with 'maxDepth'), and it stops if the build changes "
-		.. "meanwhile. One runs at a time. The Tree tab's own node power and heat map are left as they are. The passives come in "
-		.. "pages, with their ids for tree_set.",
+	description = "Works out how much one stat changes by allocating each passive alone, as the Tree tab's Power Report "
+		.. "does: 'power', 'perPoint' (per point spent on the path to it) and 'points'; with filter 'allocated', the loss "
+		.. "from removing each, the largest first. For the best way to spend points use tree_plan instead. Unallocated "
+		.. "passives that would not raise the stat are left out, and percentages are scaled by 100; 'current' is the build's "
+		.. "value now. It calculates the build once per passive, a little every frame: 7 to 18 seconds for the whole tree, "
+		.. "longer in the window (less with 'maxDepth'). One runs at a time, and it stops if the build changes. The result "
+		.. "comes in pages, with ids for tree_set. Nothing is changed.",
 	readOnly = true,
 	idempotent = true,
 	maxBytes = 32 * 1024,
@@ -2070,15 +2043,14 @@ end
 T.Tool {
 	name = "tree_plan",
 	title = "Plan the next passive points",
-	description = "Answers how best to spend the next passive points: plans 'points' of them for the goals and gives the order "
-		.. "to take them, as steps, each with the passive it leads to, the passives on the way, what the step adds to each goal "
-		.. "and the total, and 'allocate', ready for simulate and tree_set. Goals are the weights given, else the build's saved "
-		.. "Trader weights, else Full DPS 1 and Effective Hit Pool 0.5, and what the build has and needs is kept, as in "
-		.. "items_wishlist. A plan uses fewer points when more would gain nothing. It only adds passives (tree_node_power with "
-		.. "filter 'allocated' shows what to take away); it takes keystones only with 'keystones', no ascendancy or weapon set "
-		.. "passives, and none 'avoid' names. Attribute passives give the attribute that helps most, else the one the build has "
-		.. "least to spare of. It takes 2 to 15 seconds, a little every frame so the window keeps responding, one at a time with "
-		.. "tree_node_power, and stops if the build changes. Nothing changes until tree_set gets 'allocate'.",
+	description = "Answers how best to spend the next passive points: plans 'points' of them and gives the order to "
+		.. "take them, as steps with the passive each leads to, the passives on the way, what the step adds to each goal, "
+		.. "and 'allocate', ready for simulate and tree_set. Use it before tree_node_power. Goals are the weights given, "
+		.. "else the build's saved Trader weights, else Full DPS 1 and Effective Hit Pool 0.5; what the build has and needs "
+		.. "is kept. It uses fewer points when more would gain nothing. It only adds passives (tree_node_power with filter "
+		.. "'allocated' shows what to take away), none of an ascendancy or a weapon set, and keystones only with "
+		.. "'keystones'. Takes 2 to 15 seconds, one at a time with tree_node_power, and stops if the build changes. Nothing "
+		.. "is changed.",
 	readOnly = true,
 	idempotent = true,
 	maxBytes = PLAN_MAX_BYTES,

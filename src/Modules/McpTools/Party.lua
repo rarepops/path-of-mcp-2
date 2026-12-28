@@ -339,16 +339,13 @@ end
 T.Tool {
 	name = "party_get",
 	title = "Read the Party tab",
-	description = "Reads the Party tab, which adds other party members' auras, curses, warcries, link skills, stats and enemy "
-		.. "conditions and modifiers to the open build's calculations, from builds exported with 'Export Support'. For each of "
-		.. "the tab's destinations (Party Member Stats, Aura, Curse, Warcry Skills, Link Skills, EnemyConditions, EnemyMods) it "
-		.. "gives the lines in its box and what is in effect: each aura, curse, warcry or link with its effect in percent "
-		.. "(the support's own), the party member stats and flags, the enemy conditions and modifiers; 'effectsOn' says whether "
-		.. "anything from the tab is in effect (false after 'Disable Party Effects' until 'Rebuild All'). A box with text but "
-		.. "nothing in effect (after 'Disable Party Effects', Clear, or a box replaced since) is named in inactiveNote; one "
-		.. "still in effect with its box empty (Clear keeps the party member stats) in emptyBoxNote. It also says "
-		.. "whether the open build itself has 'Export Support' on (Import/Export tab) and which sections it then exports for "
-		.. "other builds' Party tabs. 'text' adds a destination's box text, or every box's with All.",
+	description = "Reads the Party tab: what other party members add to the open build's calculations (auras, curses, "
+		.. "warcries, link skills, stats, enemy conditions and modifiers), from builds exported with 'Export Support'. For "
+		.. "each destination it gives the lines in its box and what is in effect, with each effect in percent; 'effectsOn' "
+		.. "says whether anything from the tab is in effect. A box with text that is not in effect is named in "
+		.. "'inactiveNote', one still in effect with its box empty in 'emptyBoxNote'. It also says whether the open build "
+		.. "itself has 'Export Support' on, and what it then exports for others. 'text' adds a box's whole text. party_set "
+		.. "changes the tab.",
 	readOnly = true,
 	idempotent = true,
 	-- Measured with the export of a real build (Grim Pillars, a level 93 Blood Mage, in spec/System/fixtures:
@@ -368,20 +365,14 @@ T.Tool {
 T.Tool {
 	name = "party_set",
 	title = "Change the Party tab",
-	description = "Changes the Party tab as its controls do, in this order: 'clear' empties a destination's box (the Clear "
-		.. "button with that destination chosen; as in the window, it stops the auras, curses, warcries and links it empties "
-		.. "and all enemy conditions and modifiers, whatever the destination, until 'Rebuild All', but keeps the party member "
-		.. "stats in effect until 'Rebuild All' or 'Disable Party Effects'; the result's emptyBoxNote names them); 'import' imports a party member's build into a destination as the Import button does, from exactly "
-		.. "one of a build code (or build XML), a build link (Path of Building downloads it) or a saved build in the builds "
-		.. "folder, replacing the destination's boxes or, with append, adding to them (curses and link skills still replace, "
-		.. "as in the window); 'text' replaces one box's text as pasting into it does (it takes effect with 'Rebuild All'); "
-		.. "'effects' false presses 'Disable Party Effects' (the boxes keep their text), true presses 'Rebuild All' (reads "
-		.. "every box again); 'exportSupport' ticks or unticks the Import/Export tab's 'Export Support', so the open build's "
-		.. "own code, link or file carries its auras, curses and the rest for other builds' Party tabs (the result then lists "
-		.. "the sections it exports). The build imported must have been saved with 'Export Support' on; one without, or "
-		.. "without anything for the destination chosen, is refused. Everything is checked before anything changes; clear and import go in separate calls. The tab's own "
-		.. "destination list, Append box and code box are left as they were. The result is the tab as party_get reports it, "
-		.. "what was imported and the side bar stats that moved.",
+	description = "Changes the Party tab, in this order: 'clear' empties a destination's box, 'import' brings in a "
+		.. "party member's build (a build code, a link or a saved build, saved with 'Export Support' on; 'append' adds to "
+		.. "what is there, but curses and link skills still replace), 'text' replaces one box's text, 'effects' false turns "
+		.. "all party effects off and true reads every box again ('Rebuild All'), 'exportSupport' turns the open build's own "
+		.. "'Export Support' on or off. A box changed with 'text' takes effect only with 'effects' true. 'clear' also stops "
+		.. "all enemy conditions and modifiers until 'effects' true, and leaves the party member stats in effect until "
+		.. "'effects' is given ('emptyBoxNote' names them). Clear and import go in separate calls. The result is the tab as "
+		.. "party_get gives it, what was imported and the side bar stats that moved.",
 	destructive = true,
 	modifies = true,
 	openWorld = true,

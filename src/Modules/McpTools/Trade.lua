@@ -498,14 +498,13 @@ local runningSearch
 T.Tool {
 	name = "trade_query",
 	title = "Weighted trade search",
-	description = "Builds the weighted trade search the Items tab's Trader ('Find best') makes for one of its rows of the open build: "
-		.. "Path of Building measures every modifier that can appear on that item with the build's calculator, weights each by how "
-		.. "much it improves the chosen stats, and sets the minimum weighted sum to half the current item's. Returns the query for the "
-		.. "trade site, the weighted stats in readable form (and the best ones the site's query limit left out), the options used "
-		.. "and the trade site link. It takes a few seconds, a little every frame, so the window keeps responding. Options are the "
-		.. "Trader's Query Options dialog's, by default as it last had them; the Trader's own choices and the build's saved "
-		.. "weights are left as they are. Nothing is sent to the trade site. Give the user 'link': it opens the search there, in "
-		.. "their own browser and login. Compare the items they paste from it with items_compare.",
+	description = "Builds the weighted trade search the Items tab's Trader makes for a slot of the open build, and "
+		.. "returns a link that opens it on the trade site. Path of Building weights every modifier that can appear on the "
+		.. "item by how much it improves the chosen stats, and sets the minimum sum to half the current item's. Give the "
+		.. "user 'link': it opens the search in their own browser and login; nothing is sent to the trade site from here. "
+		.. "Compare the items they paste from it with items_compare. To learn what to look for first, use items_wishlist. "
+		.. "Options left out are as the Trader last had them. The result also has the query, the weighted stats in readable "
+		.. "form (and the best ones the site's limit left out) and the options used. Takes a few seconds.",
 	readOnly = true,
 	idempotent = true,
 	input = queryInput,

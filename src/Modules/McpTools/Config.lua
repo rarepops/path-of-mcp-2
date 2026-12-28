@@ -752,29 +752,14 @@ local OPTIONS_INPUT_DESCRIPTION = "var name (from config_get) or label as shown,
 T.Tool {
 	name = "config_set",
 	title = "Change Configuration options and sets",
-	description = s_format("Configuration sets: 'set' switches the active set, creates one, copies one with its options (both "
-		.. "make the new set active), renames or deletes one (never the last), as the set selector and the Manage dialog do; "
-		.. "name a set by id or title, and give the id when two share a title. Titles are not blank and at most %d bytes. The set "
-		.. "action runs first, so options given with it apply to the set it leaves active; when it is refused, nothing changes. "
-		.. "The result lists every set with its id, title and whether it is active. "
-		.. "Custom modifiers: 'modifiers' adds a group (as Add Mod Group does), appends lines to or replaces a group's text, "
-		.. "enables or disables, renames or deletes a group, with the group's own controls, one change after another; name a "
-		.. "group by position or title, and give the position when two share a title. A set's groups may take at most %d "
-		.. "bytes of the result (titles, text and unrecognised lines), and a change past that is refused unless it shrinks "
-		.. "them. Every change is checked first: a wrong group or a missing text refuses the whole call, before anything "
-		.. "changes. When the call changes sets or groups, the result lists the active set's groups, each with the lines Path of Building does not recognise "
-		.. "('unrecognised'; the window shows them in another colour, and they count for nothing). "
-		.. "Options: changes Configuration options of the open build, in the active configuration set, as the controls "
-		.. "in the Configuration tab do, or puts them back to their default ('reset'; a number box is emptied, so a value Path "
-		.. "of Building fills in by itself comes back). Name each option by its var (from config_get) or its label as shown. "
-		.. "Values: true or false for checks; numbers as the box takes them (whole numbers except float options; count and "
-		.. "float options cannot be negative; at most %d characters); list options by the label shown or by value. Options are "
-		.. "applied in the order the tab lists them, at most %d per call. Each value the window would not take is rejected "
-		.. "with the reason (and the choices, or the options a name could mean) while the others still apply; the call fails "
-		.. "when something was rejected and nothing changed. Options that already have the value, an automatic one "
-		.. "included, are listed as unchanged and leave the build as it was. The result lists each changed option as "
-		.. "config_get does, with its previous value, and the side bar stats that moved.", T.SET_TITLE_LIMIT, MODIFIER_GROUPS_LIMIT,
-		NUMBER_BOX_LIMIT, MAX_OPTIONS_PER_CALL),
+	description = "Changes the Configuration tab of the open build: configuration sets ('set': switch, new, copy, "
+		.. "rename, delete; a new or copied set becomes the active one), custom modifiers ('modifiers': groups of lines) and "
+		.. "options ('options', or 'reset' to put them back to their default). The set action runs first. Read config_get "
+		.. "first: name an option by the var it gives, or by its exact label; the value is true or false, a number, or a "
+		.. "list's choice by label or value. A value the window would not take is rejected with the reason, while the others "
+		.. "still apply; a wrong set action or modifier change refuses the whole call. The result lists the changed options "
+		.. "with their previous value, the sets and modifier groups if they changed (under 'unrecognised' the lines Path of "
+		.. "Building does not understand, which count for nothing), and the side bar stats that moved.",
 	destructive = true,
 	modifies = true,
 	input = {

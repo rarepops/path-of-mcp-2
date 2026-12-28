@@ -86,8 +86,34 @@ describe("MCP tools", function()
 			end
 		end)
 
-		it("keeps its instructions within what Claude Code reads of them", function()
-			assert.is_true(#McpTools.New({ }).instructions <= 4096)
+		it("keeps its instructions short, and the main thing first", function()
+			-- Codex sends them again with every tool it looks up, and before that shows only their first 247 characters
+			local instructions = McpTools.New({ }).instructions
+			assert.is_true(#instructions <= 1200, #instructions .. " characters")
+			assert.is_truthy(instructions:sub(1, 247):find("Start with app_status", 1, true))
+		end)
+
+		it("keeps every tool's description short", function()
+			for _, def in ipairs(McpTools.Default().tools.list()) do
+				assert.is_true(#def.description <= 900, def.name .. " has " .. #def.description .. " characters")
+			end
+		end)
+
+		it("names only tools and prompts there are in its instructions and descriptions", function()
+			local registry = McpTools.Default()
+			local texts = { instructions = registry.instructions }
+			local areas = { app = true, build = true, builds = true, calcs = true, compare = true, config = true, import = true, items = true, loadouts = true, party = true, skills = true, trade = true, tree = true }
+			for _, def in ipairs(registry.tools.list()) do
+				texts[def.name] = def.description
+			end
+			for name, text in pairs(texts) do
+				for word in text:gmatch("%f[%w_](%l+_[%l_]+)%f[^%w_]") do
+					if areas[word:match("^%l+")] then
+						local own = registry.tools.find(name)
+						assert.is_truthy(registry.tools.find(word) or registry.prompts.find(word) or own and own.inputSchema.properties[word], name .. " names " .. word)
+					end
+				end
+			end
 		end)
 	end)
 	describe("calls", function()

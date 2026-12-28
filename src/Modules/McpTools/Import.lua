@@ -230,21 +230,15 @@ end
 T.Tool {
 	name = "import_character",
 	title = "Import a Path of Exile 2 character",
-	description = "Imports a character from the Path of Exile account Path of Building is signed in to, through the "
-		.. "Import/Export tab's own controls, as a person does there: its League and character lists show what was picked. "
-		.. "action 'list' downloads the account's characters (name, class, level, league; filter by league; in pages). action "
-		.. "'import' downloads one character by its exact name into the open build: parts 'tree' (\"Passive Tree and Jewels\": "
-		.. "replaces the tree; the window's question about overwriting it is answered by this call), 'items' (\"Items and "
-		.. "Skills\") or 'both' (default, one download). The tab's check boxes apply, ticked as given or left as the user "
-		.. "left them (ticked by default): deleteJewels, deleteSkills and deleteEquipment delete the open build's jewels, "
-		.. "skills and equipment first, ignoreWeaponSwap skips the weapon swap's items and skills; the result says how they "
-		.. "were. As in the window, importing the tree also sets the level, the resistance penalty and the broken boss "
-		.. "faces from the character (quest rewards are passives on the tree); the result lists the Configuration changes, the items Path of Building could not "
-		.. "import, the mod lines of the imported items it does not understand, and the side bar's changes. The tree, items "
-		.. "and skills can be undone with Ctrl+Z in their tabs; the level and the Configuration changes cannot. To import into "
-		.. "a new build, open one with build_open first. One import runs at a time. Path of Building must be signed in: only "
-		.. "the user can sign in, with 'Authorize with Path of Exile' on the Import/Export tab; the login is never shown here. "
-		.. "Other people's builds come as links (build_open, compare_set).",
+	description = "Imports one of the user's own characters from their Path of Exile account into the open build. "
+		.. "'list' gives the account's characters; 'import' takes one by its exact name: its passive tree and jewels "
+		.. "('tree', which replaces the active tree), its items and skills ('items'), or both. Only the user can sign in, on "
+		.. "the Import/Export tab. Importing the tree also sets the level, the resistance penalty and the broken boss faces "
+		.. "from the character. The delete options remove the open build's jewels, skills or equipment first; left out, they "
+		.. "are as the tab's boxes are (ticked by default). For a new build, open one with build_open first. The result says "
+		.. "what could not be imported, which mod lines Path of Building does not understand, and what changed. Ctrl+Z "
+		.. "undoes the tree, items and skills, not the level and configuration. Other people's builds come as links "
+		.. "(build_open, compare_set).",
 	destructive = true,
 	openWorld = true,
 	modifies = true,

@@ -411,6 +411,7 @@ Items tab, one at a time, as changes made by hand.
   (a new or edited item whole, one the build had before by id and name, a slot left empty as such), the new and edited
   items in no slot, and the side bar stats that moved. `items_get` reads the rest. Measured on the Grim Pillars build:
   0.7 KB for one item, the whole tab 8.3 KB.
+- `items_get` ends a line the calculation leaves out with "(disabled)" or "(not supported by Path of Building)".
 - An item's tooltip (`items_get` `tooltip`) is Path of Building's own, with the stat differences on even when the window has
   them off, and each comparison it makes (one full calculation per slot, at most about 0.1 s on real builds); the build is
   left as it was. The skill an item grants has no tooltip of its own there, as without Shift.
@@ -554,9 +555,10 @@ them does not mark the build unsaved, so `compare_set` works with a dialog open.
   differences unless `onlyDifferences` is false. Measured on real builds: about 22 KB with every view, 9 to 21 KB per view
   with everything listed, up to 42 KB for every option with `configShowAll`; asking for all of it at once is refused as
   over the 48 KB limit.
-- `compare_copy` copies as the buttons: a tree copy leaves its jewels out and becomes active only with `use`. An item
-  is equipped only in a slot the open build shows and that takes it (not Ring 3 without the extra ring slot, nor a jewel
-  socket its tree does not allocate); copying it to the item list is always allowed. The configuration copy keeps the
+- `compare_copy` copies as the buttons: a tree copy is titled "<title> (Compared)", leaves its jewels out and becomes
+  active only with `use`. An item is equipped only in a slot the open build shows and that takes it (not Ring 3 without the
+  extra ring slot, nor a jewel socket its tree does not allocate; a weapon swap slot whichever weapon set the Items tab
+  shows); copying it to the item list is always allowed. The configuration copy keeps the
   options only the open build has, and the result lists those that still differ. Item copies can be undone with Ctrl+Z;
   tree and configuration copies add no undo step, as in the window.
 - `compare_power` runs the tab's own calculation on its own, so the tab's report, metric and check boxes stay as they
@@ -769,6 +771,11 @@ readOnly/destructive/idempotent/openWorld, modifies/usesDialog/replacesBuild, ne
 functions the window's controls call, so behaviour stays identical. Fail with `T.Fail(message)` and say what to do instead.
 Call `ctx:Changed()` after changing the build: the framework marks it unsaved, recalculates it and reports the side bar
 stats that changed. Measure the tool's results on real builds before setting `maxBytes`, and page long lists with `T.Page`.
+Keep its description within 900 characters, and the server's instructions within 1,200; a spec holds both limits. A client
+sends a tool's texts to the AI with every look at it, and Codex adds the whole instructions each time (before that it shows
+their first 247 characters). Say what the tool does, when to choose it before another and what its result means, and
+every fact that would go wrong without a word, such as a copied tree not being the active one. Leave out what an
+argument's own text or a refusal says, and write the rest in this guide.
 A tool that needs another tab's checks gets them through `T` from that tab's file (`simulate` uses `T.SimulateItems`,
 `T.SimulatePassives`, `T.SimulateSkills` and `T.SimulateConfig`), and its file loads after those files.
 What the game would not allow is in `Rules.lua`, which loads after `Goals.lua`: `T.ItemBlocked(item)` for an item as it

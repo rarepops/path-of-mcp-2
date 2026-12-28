@@ -1033,15 +1033,13 @@ end
 T.Tool {
 	name = "build_export_planner",
 	title = "Export to the in-game build planner",
-	description = "Writes the open build as a .build file the in-game build planner of Path of Exile 2 loads, as Import/Export's "
-		.. "'Export Selected Sets' in the 'In-game build planner' section does: one passive tree, one skill set and one item set, or with all_loadouts one file "
-		.. "per loadout (the Loadouts dropdown's). Without tree, skill_set and item_set it exports the active ones (what the side "
-		.. "bar calculates). Files go to the folder of the tab's save location (by default the game's "
-		.. "Documents/My Games/Path of Exile 2/BuildPlanner), named after the build name and the tree version. The name defaults to "
-		.. "the tab's Build name box, or the build's own name when it is empty; author, description and 'Generated text for empty "
-		.. "item notes' default to the tab's; the tab is left as it is. It never replaces an existing file unless overwrite is true. The build "
-		.. "is not changed. The result lists the files written (in its folder), any loadouts whose file could not be written ('failed'), and what the format leaves out (configuration, level, items "
-		.. "only as notes, gem levels only as text).",
+	description = "Writes the open build as a file for the game's own build planner (.build): one passive tree, one "
+		.. "skill set and one item set, by default the active ones, or one file per loadout with 'all_loadouts'. The files "
+		.. "go to the folder the Import/Export tab names, by default the game's Documents/My Games/Path of Exile "
+		.. "2/BuildPlanner, named after the build and the tree version; one that exists is not replaced unless 'overwrite' "
+		.. "is true. The build is not changed. The result lists the files written, the loadouts whose file could not be "
+		.. "written ('failed'), and what the format leaves out (configuration, level, items only as notes, gem levels only "
+		.. "as text).",
 	destructive = true,
 	idempotent = true,
 	-- Measured: about 600 bytes for one file or a real build's loadouts (most of it what the format leaves out),
@@ -1114,19 +1112,14 @@ end
 T.Tool {
 	name = "build_import_planner",
 	title = "Import from the in-game build planner",
-	description = "Adds a passive tree or skills from a .build file of the in-game build planner to the open build, as Import/Export's "
-		.. "'Import Tree' and 'Import Skills' in the 'In-game build planner' section do. Without 'file' it lists the .build files in the "
-		.. "folder of the tab's save location (by default the game's Documents/My Games/Path of Exile 2/BuildPlanner), as the tab's "
-		.. "list does after Refresh, leaving that list as it is. With 'file', one of them: 'tree' adds the file's passive tree as a new tree, titled with the file's "
-		.. "name for the build, and makes it active; 'skills' adds its skills as a new skill set and makes it active; give one or both. "
-		.. "As the window does: the class comes from the file's ascendancy, or is guessed from the passives (the active tree's class "
-		.. "first); passives Path of Building does not know, or that do not connect to the class start, are skipped; only the "
-		.. "passives and skills still planned at the plan's highest level are taken; attribute passives take the attribute their "
-		.. "note recommends, or Strength; gems get the Skills tab's default level and quality, and unknown gems are "
-		.. "skipped. The file holds no items, configuration or choices on passives with choices (quest rewards with a choice come "
-		.. "in without one; tree_set gives it). The result lists the new tree and skill set and Path of Building's warnings about "
-		.. "what it skipped. The build's other trees and skill sets are left as they are. As in the window, the new skill set adds a "
-		.. "step to the Skills tab's undo (Ctrl+Z); the new tree, as other tree list changes, has no undo.",
+	description = "Adds the passive tree or the skills of a .build file, made for the game's own build planner, to the "
+		.. "open build: 'tree' as a new tree, 'skills' as a new skill set, each made active. Without 'file' it lists the "
+		.. ".build files in the game's build planner folder. The class comes from the file's ascendancy, or is guessed from "
+		.. "the passives; passives and gems Path of Building does not know are skipped, and only what is still planned at "
+		.. "the plan's highest level is taken. Attribute passives take the attribute their note names, or Strength; gems "
+		.. "take the Skills tab's default level and quality. The file holds no items, configuration or choices of passives "
+		.. "(a quest reward with a choice comes in without one; tree_set gives it). The build's other trees and skill sets "
+		.. "stay as they are. The result says what was skipped. Ctrl+Z undoes a new skill set, not a new tree.",
 	modifies = true,
 	usesDialog = true,
 	maxBytes = 32 * 1024,
