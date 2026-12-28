@@ -108,6 +108,22 @@ closed:
 claude mcp add --transport http path-of-building-poe2 http://127.0.0.1:49291/mcp --header "Authorization: Bearer <token>"
 ```
 
+### ChatGPT and Codex
+
+The ChatGPT desktop app and Codex can run the same connector, and share one list of servers. It needs
+[Node.js](https://nodejs.org) 18 or later.
+
+1. In the **Local MCP server** dialog, click **Copy for Claude Code**. The line ends with `node` and the path of the
+   connector, `.../Modules/McpConnector.js`.
+2. In the ChatGPT desktop app, open **Settings** → **MCP servers** and click **Add server**. Choose **STDIO**, name it
+   `path-of-building-poe2`, and give it `node` and that path as its command. Save it, then click **Restart**.
+   For Codex in a terminal, run the copied line with `codex mcp add` in the place of `claude mcp add --scope user`.
+3. Type `/mcp` in a new chat to see whether it is connected.
+
+Tried on 2026-12-28: Codex 0.180.0 connects and sees every tool, and a user reports that it works with ChatGPT.
+[OpenAI's page](https://learn.chatgpt.com/docs/extend/mcp) has more. As with Claude, use the app: ChatGPT in the browser
+cannot reach a server on your computer by itself.
+
 ### Starting Path of Building
 
 On Windows, the connector (the desktop app's extension, and Claude Code with **Copy for Claude Code**) has a tool of its

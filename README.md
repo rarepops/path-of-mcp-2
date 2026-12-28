@@ -2,7 +2,7 @@
 
 **The Path of Exile 2 build planner that your AI assistant can use too.**
 
-Path of MCP 2 is a fork of [Path of Building 2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2). It is the same program with one addition: an AI app on your computer, such as Claude, can work with the build you have open. You ask in plain words, it tries things in Path of Building, and it answers with Path of Building's own numbers.
+Path of MCP 2 is a fork of [Path of Building 2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2). It is the same program with one addition: an AI app on your computer, such as Claude or ChatGPT, can work with the build you have open. You ask in plain words, it tries things in Path of Building, and it answers with Path of Building's own numbers.
 
 <p float="middle">
   <img alt="The passive tree in Path of Building" src="https://github.com/user-attachments/assets/225bf25f-1ac4-4639-b280-565a24d2a2fc" width="48%" />
@@ -39,6 +39,7 @@ You need Windows and an AI app that can use local MCP servers. The Claude deskto
 3. **Connect your AI app.**
    - *Claude desktop app:* download `Path-of-MCP-2.mcpb` from the same page. In the app, open **Settings** → **Desktop app**, click **Manage** next to **Extensions**, drag the file there and click **Install**.
    - *Claude Code:* in the dialog of step 2, click **Copy for Claude Code** and run the line in a terminal. It needs [Node.js](https://nodejs.org) 18 or later.
+   - *ChatGPT desktop app and Codex:* they use the same line with a small change: [here is how](docs/mcp.md#chatgpt-and-codex).
    - *Another app:* **Copy client configuration** in the same dialog gives you what it needs.
 4. **Ask.** Open a build and try: *Look at the build I have open in Path of Building. What are its weak points?*
 
