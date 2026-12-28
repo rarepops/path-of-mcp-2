@@ -1569,7 +1569,7 @@ local function searchInFrames(build, weights, quality, maxLevel, slots, skipped,
 				result.modifiers = wishedModifiers(proxy, searched)
 				result.alternatives = T.Array(searched.alternatives)
 				result.bestRolls = beside(goals, current, searched.top)
-				result.note = note .. "the item is a wish: try it with simulate, look for it with trade_search."
+				result.note = note .. "the item is a wish: try it with simulate, look for it with trade_query."
 				return result
 			end
 			local list = { }
@@ -1598,7 +1598,7 @@ local function searchInFrames(build, weights, quality, maxLevel, slots, skipped,
 			end
 			return { goals = goals.describe(), quality = quality, slots = T.Array(list), skipped = T.Array(skipped),
 				note = note .. "each item is a wish: ask with 'slot' for its text, try it with simulate, look for it with "
-					.. "trade_search." }
+					.. "trade_query." }
 		end)
 		return function()
 			checkUnchanged(build, itemsTab, revision, "search")

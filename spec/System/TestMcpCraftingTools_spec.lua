@@ -1065,7 +1065,7 @@ describe("MCP items_wishlist", function()
 		end
 		assert.near(result.stats.CombinedDPS + 0.5 * result.stats.TotalEHP - price(result.lost), result.gain, 0.3)
 		assert.is_true(result.bestRolls.gain > result.gain)
-		assert.is_truthy(result.note:find("simulate", 1, true) and result.note:find("trade_search", 1, true))
+		assert.is_truthy(result.note:find("simulate", 1, true) and result.note:find("trade_query", 1, true))
 		-- Each modifier's text and tier are those items_craft shows at that roll
 		assert.are.equals(placeOf(result.item, most.id), most.type)
 		for _, affix in ipairs(craftAt(result.item, most.id, { modifier = most.id, roll = result.quality }).affixes) do
@@ -1221,7 +1221,7 @@ describe("MCP items_wishlist", function()
 		assert.are.equals(1, #result.skipped)
 		assert.are.equals("Weapon 2", result.skipped[1].slot)
 		assert.is_truthy(result.skipped[1].why:find("empty", 1, true))
-		assert.is_truthy(result.note:find("trade_search", 1, true))
+		assert.is_truthy(result.note:find("trade_query", 1, true))
 		-- A slot is searched as when it is asked for alone
 		local ring = wish({ slot = "Ring 1" })
 		local texts = { }

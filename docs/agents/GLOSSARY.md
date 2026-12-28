@@ -138,12 +138,6 @@ The Items tab feature that builds a weighted search for one item slot from the o
 A trade search that ranks listings by the sum of their stats times weights.
 _Avoid_: stat search
 
-**Bulk item**:
-A currency-like item priced from the Currency Exchange, not from its stats.
-
-**Price driver**:
-A stat on an item that decides most of its price.
-
 ## MCP server
 
 **MCP server**:
@@ -156,7 +150,7 @@ A program that connects to the MCP server and calls its tools, such as the Claud
 One action the MCP server offers to clients, named by area (build, tree, items, skills, config, trade, party, compare and others).
 
 **Prompt**:
-A ready-made request the MCP server offers to clients for a common job, such as pricing an item or finding the best upgrade.
+A ready-made request the MCP server offers to clients for a common job, such as analysing the build or finding the best upgrade.
 
 **Token**:
 The secret every request to the MCP server must carry. Making a new one stops the old one from working.

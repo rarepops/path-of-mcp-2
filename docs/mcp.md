@@ -6,8 +6,8 @@ so MCP clients on the same computer can read and change the build open in the wi
 saving, sharing and managing builds, exporting them to the in-game build planner, the level, class and ascendancy,
 loadouts, the Configuration, Skills (with the spectre and beast libraries), Items (with crafting) and Tree tabs, the Party
 tab, comparing builds, importing your characters, what a change would do before making it, the Calcs tab, and the Items
-tab's Trader (trade site searches and pricing). It also offers prompts for common jobs (pricing an item, analysing the
-build, finding upgrades, setting up a party). Every number comes from Path of Building's own calculations, and every change shows in the
+tab's Trader (trade searches for you to open). It also offers prompts for common jobs (analysing the build, finding
+upgrades, setting up a party). Every number comes from Path of Building's own calculations, and every change shows in the
 window as if it had been made by hand.
 
 The server is **off by default**.
@@ -144,14 +144,10 @@ requests, so you can see what a client did.
   and it is yours: the server never deletes it.
 - Build links are downloaded by Path of Building itself. A build is uploaded only by `build_upload`, which is refused
   unless you agreed.
-- `trade_search` and `trade_price` search the Path of Exile 2 trade site with the Path of Exile login Path of Building
-  keeps (*Authorize with Path of Exile*, Import/Export tab or the Trader); the login never leaves Path of Building, and no
-  session cookie is used. Their requests go through Path of Building's own queue and the trade site's rate limits, shared
-  with the Trader: a call waits up to 2 minutes when the site asks it to, then gives up saying when to try again. They
-  only read listings: nothing is bought, posted or sent to sellers. `trade_query` sends nothing to the trade site (it may
-  read the league list), and `trade_price` prices bulk items with no login: from the Currency Exchange data, or from the
-  trade site's currency exchange, which refuses Path of Building's login (its scope covers trade searches) and is asked
-  without it.
+- No tool sends anything to the Path of Exile trade site. `trade_query` makes a search and gives its link, and you open it
+  in your own browser and login: Grinding Gear Games' terms of use forbid automated software on its website, and breaking
+  them can end your account ([the decision](adr/0003-the-user-opens-trade-searches.md)). The Items tab's own Trader still
+  searches when you click in it.
 
 ## Tools
 
@@ -200,9 +196,7 @@ The tools of Path of Building's server. The connector adds one of its own, `app_
 | `import_character` | List the characters of the Path of Exile account Path of Building is signed in to, and import one into the open build through the Import/Export tab |
 | `simulate` | What a change would do, without making it: one item in a slot (or a slot emptied) or one character rune, flasks and charms turned on or off, passives removed and allocated, gems and skill groups, Configuration options; measured by the main skill or another one; the side bar stats that change, as Path of Building's tooltips word them, what the game would not allow afterwards (`blocked`, `alreadyBlocked`), and raw numbers before and after |
 | `calcs_breakdown` | The Calcs tab's cells with the values it shows, for the skill, mode and actor it details or another chosen for the call; one cell's breakdown, as hovering it shows it (the formula's lines, the tables of modifiers with their source, items, damage types) |
-| `trade_query` | The weighted trade search the Items tab's Trader ("Find best") builds for a slot, a jewel socket or one of its unique rows, with the Query Options dialog's choices and the stat weights: the query, the weighted stats in readable form and the trade site link (spread over frames so the window keeps responding) |
-| `trade_search` | Runs that search, a trade search link or a ready query on the trade site and measures every listing on the build as the Trader does: prices as listed and in exalted and divine orbs, when listed, the score per weighted stat, the seller's whisper or a link, and the item text to equip; each listing says what level and attributes the character lacks for it |
-| `trade_price` | Prices an item pasted from the game (Ctrl+Alt+C) for selling it, no build needed: comparable listings of the last 3 days, searched looser or tighter (at most 3 searches), summed up as quick sale, fair and ceiling prices with a confidence; bulk items (currency, runes, gems) from the Currency Exchange |
+| `trade_query` | The weighted trade search the Items tab's Trader ("Find best") builds for a slot, a jewel socket or one of its unique rows, with the Query Options dialog's choices and the stat weights: the query, the weighted stats in readable form and the link for you to open on the trade site (spread over frames so the window keeps responding) |
 
 The build file tools work through Path of Building's own paths: `build_export_planner` and `build_import_planner` through
 the Import/Export tab's *Export Selected Sets*, *Import Tree* and *Import Skills* (and the listing its *Refresh* uses) in its
@@ -422,7 +416,7 @@ nothing in the build or the Items tab changes. Try the item with `simulate` and 
 - Corrupting is not offered: Path of Building's own *Corrupt...* is still PoE1's.
 
 `items_wishlist` answers what to look for in a slot, and which slot to upgrade first, with the same crafting. It changes
-nothing and sends nothing: the item it gives is a wish, to try with `simulate` and to look for with `trade_search`.
+nothing and sends nothing: the item it gives is a wish, to try with `simulate` and to look for with `trade_query`.
 
 - The goals are the Trader's stat weights: those given in `weights`, else the build's saved ones, else Full DPS 1 and
   Effective Hit Pool 0.5 (Combined DPS for a build that counts no skill in Full DPS). `gain` adds up each goal's change
@@ -593,35 +587,19 @@ breakdown pane, run on a stand-in so the user's pinned breakdown stays as it is.
 - A cell is named by its id (as listed), the output it shows, its breakdown or its labels; several cells the tab shows for
   one name are refused with their ids. A breakdown's tables show at most 100 rows each (real builds measured at most 35).
 
-The Trade tools work like the Items tab's Trader (*Trade for these items*), without opening it: its rows, its Query Options
-dialog, its stat weights, its Sort By and its Fetch Pages. What is not given is what the Trader last had, and the Trader's
-own choices, results and the build's saved trade weights are left as they are.
+`trade_query` works like *Find best* in the Items tab's Trader (*Trade for these items*), without opening it: its rows, its
+Query Options dialog and its stat weights. What is not given is what the Trader last had, and the Trader's own choices and
+results and the build's saved trade weights are left as they are.
 
-- `trade_query` runs Path of Building's own weight generator, which calculates the build once per modifier that can appear
-  on the item, a little every frame (a few seconds; 2 to 3 seconds for Megalomaniac on real builds). If the build changes
-  meanwhile, it stops and says to run it again. A slot the Trader cannot weight (flasks, charms) is refused with its reason,
-  and so is a choice the dialog does not offer for the slot (`minWard`, the minimum Runic Ward, is for armour, shields and
-  foci).
-- `trade_search` says for each listing the level and attributes the character lacks for it now (`blocked`).
-- `trade_search` measures each listing on the build with the Trader's own code, on a stand-in for it, a few per frame. Its
-  listings come 20 at a time (`offset` pages through the same search for 15 minutes without asking the site again); one
-  call fetches at most 5 pages of 10. Prices are converted with the Currency Exchange rates the Trader uses, which have
-  none for Orbs of Transmutation and Augmentation: those listings show no converted price, and a price sort falls back to
-  stat value, as in the Trader. A link is read only when it carries its search, as the Trader's *Price Item* needs.
-- `trade_price` picks what drives the price: maximum life, resistances, skill levels and movement speed, weapon damage
-  (physical and elemental DPS), defences (armour, evasion, energy shield totals), spirit, rune sockets, then the rest, at
-  most 6, each at 80% of the item's value; a unique by name and its rolls (90%); a white base or a magic item without such
-  stats by its base and item level. It searches Instant Buyout listings of the last 3 days, cheapest first, loosens the
-  search when it finds fewer than 5 (leaving out the least important filter; a unique by name alone) and tightens it when
-  more than 300 items match (95%), at most 3 searches. Quick sale is the 2nd cheapest, fair the median of the cheapest 10
-  and ceiling the 75th percentile of up to 20, converted with the Currency Exchange rates of every currency. `dryRun` shows
-  the filters and the search without the site; `drop` leaves filters out. Bulk items are priced per item and for the
-  stack: those Path of Building names from the Currency Exchange's last hour, the others (runes, soul cores, gems,
-  wombgifts) from the offers on the trade site's currency exchange, counted by the items in stock rather than by the offers
-  (a few offers at absurd prices are common there): quick sale is the cheapest offer, fair the price below which half the
-  stock is offered, ceiling three quarters. Map items (tablets, waystones) are not priced.
-- The trade site allows few searches (measured: 5 in 10 seconds, 30 in 5 minutes, then a 30 minute lockout for the whole
-  connection, the user's browser included), so the tools run one search at a time and a `trade_price` call at most 3.
+- It runs Path of Building's own weight generator, which calculates the build once per modifier that can appear on the item,
+  a little every frame (a few seconds; 2 to 3 seconds for Megalomaniac on real builds). If the build changes meanwhile, it
+  stops and says to run it again. A slot the Trader cannot weight (flasks, charms) is refused with its reason, and so is a
+  choice the dialog does not offer for the slot (`minWard`, the minimum Runic Ward, is for armour, shields and foci).
+- The league is the one given, else the one chosen in the Trader, else the one of the character last imported into the
+  build, which the build file keeps. When none is known, the client is told to ask you.
+- Nothing is sent: `link` holds the whole search. You open it on the trade site and paste the items you like to the client,
+  which compares them on the build with `items_compare`. Path of Building knows no prices; weighing them is up to you and
+  the client.
 
 Links from the other sites Path of Building knows (poe2db, Pastebin, Rentry) are refused for now: no real PoE2 link from
 them could be checked yet.
@@ -633,8 +611,7 @@ characters at a time, `config_get` lists every option 50 at a time (up to 200), 
 `tree_get` the allocated passives 100 at a time (up to 200), `tree_search` and `tree_node_power` their passives 25 at a
 time (up to 100), `compare_get` the Calcs rows 50 at a time (up to 200) and the differing passives 100 at a time (up to
 200), `compare_power` its rows 25 at a time (up to 100), `import_character` the characters 50 at a time (up to 200), `build_import_planner` the .build files 50 at a time (up to 100), and
-`calcs_breakdown` the Calcs tab's cells 50 at a time (up to 200; real builds have 240 to 330), and `trade_search` its
-listings 20 at a time (up to 50).
+`calcs_breakdown` the Calcs tab's cells 50 at a time (up to 200; real builds have 240 to 330).
 
 ## What the game does not allow
 
@@ -668,9 +645,8 @@ untranslated.
 
 | Prompt | Arguments | What it does |
 |---|---|---|
-| `price_check` | `item` (required): the item text as the game copies it | Prices an item to sell with `trade_price`: what each verdict means (bulk items are priced by the tool itself), a retry without the least important filter when nothing comparable is found, and the answer as a range (quick sale, fair, ceiling in exalted and divine orbs), its basis (listings, the search's filters, confidence, link), why, and how to list it. Read only: nothing is bought, listed or sent |
 | `analyze_build` | `focus` (optional), for example `bossing` | Reads the open build (stats and warnings, Configuration, tree, items, skills, notes), reports strengths and weaknesses, and recommends only changes measured with `simulate` |
-| `best_upgrade` | `slot`, `budget` (both optional) | Finds item upgrades (what to look for with `items_wishlist`, uniques and rare templates, crafted items, and the trade site only with a budget or when the user agrees), measures each with `simulate` and ranks them; equips only when asked |
+| `best_upgrade` | `slot`, `budget` (both optional) | Finds item upgrades (what to look for with `items_wishlist`, uniques and rare templates, crafted items, and items you pick from a trade search it makes for you to open), compares them with `items_compare` and ranks them; equips only when asked |
 | `party_setup` | `support` (required): a build code or link exported with Export Support | Imports the support player's build into the Party tab with `party_set` and shows what it changes |
 
 Prompts change nothing by themselves: each is one user message; the client then calls the tools, under the same rules as
@@ -702,7 +678,6 @@ any other call.
 | `src/Modules/McpSafetyCopies.lua` | The safety copies: when one is made, where, which are deleted, and which build one belongs to. |
 | `src/Modules/McpConnector.js` | The connector: a stdio server without dependencies that Claude Code runs, and the desktop app's extension. It posts to Path of Building, with the port and token from the settings file, and answers for it while it is closed. Its own tool, `app_start`, starts it: added to the tool list the client gets, not remembered or compared, and only for 2025-11-25 messages. |
 | `mcpb/` | The Claude desktop app extension's `manifest.json`, and the connector's tests: `node --test mcpb/test/*.test.js`. |
-| `src/Modules/McpPricing.lua` | `trade_price`'s pricing: reads the item, picks what drives its price, builds the searches, reads the Currency Exchange rates and sums up the listings. No requests. |
 
 **Settings.** The server's settings are the `McpServer` element of the settings file: `enabled`, `port`, `token` and
 `folder`, the folder the program's `.exe` is in (`GetRuntimePath`, left out when empty), which `app_start` starts it from.
@@ -745,8 +720,8 @@ beside `base`, at the prices `items_wishlist` uses.
 
 **Tests.** `spec/System/TestMcp*_spec.lua` drive the protocol, the server (with a stand-in socket library) and the tools
 headless: `docker-compose up`, or `busted --lua=luajit -p TestMcp`. Headless, `Deflate`/`Inflate` and file searches are
-stubs and nothing downloads, so the specs stand in for them (on `_G`: busted gives each spec file its own environment); the
-Trade specs stand in for the trade site with its real answers, recorded in `spec/System/fixtures`.
+stubs and nothing downloads, so the specs stand in for them (on `_G`: busted gives each spec file its own environment).
+The Trade spec fails when a tool downloads anything, and when an MCP file has code that asks the trade site for something.
 
 **Releasing.** Write the release's page in `.github/mcp_release_notes.md`, its news as `* ` lines under
 `## What's new in <version>`, and push it. Then run the *MCP release* workflow in the fork's Actions tab from

@@ -86,14 +86,14 @@ local INSTRUCTIONS = t_concat({
 	"import_character imports the user's own characters once they signed in on the Import/Export tab; only the user can sign in.",
 	"To see what an item, a rune, flasks or charms, passives, gems or Configuration options would change before changing anything, use simulate; to see how a number is made, read the Calcs tab with calcs_breakdown and break a cell down with its 'stat'.",
 	"What stands under 'blocked' cannot be done in the game: never recommend it, but say what is missing; try your suggestions together in one simulate.",
-	"To find out what to look for in a slot, or which slot to upgrade first, use items_wishlist (before trade_search).",
-	"For the trade site, trade_query builds the Items tab Trader's weighted search for a slot, trade_search runs a search and measures the listings on the build, and trade_price prices an item pasted from the game; the trade site allows few searches, so search only when the user asks.",
+	"To find out what to look for in a slot, or which slot to upgrade first, use items_wishlist (before trade_query).",
+	"For the trade site, trade_query builds the Items tab Trader's weighted search for a slot and returns a link for the user to open. To compare items for a slot, pasted from there or found elsewhere, use items_compare; Path of Building knows no prices, so weigh those yourself.",
 	"For loadouts (a tree, an item set, a skill set and a configuration set that go together), read them with loadouts_get; loadouts_set switches loadouts and creates, copies, renames and deletes them as the Manage dialog does.",
 	"For the spectre and beast libraries (the monsters Spectre and Companion skills choose from), use skills_minions; then pick the main skill's minion with skills_set.",
 	"items_craft crafts items (bases, prefixes and suffixes, Add modifier sources, anoints) and only returns their text; try one with simulate and equip it with items_set.",
 	"For the Party tab (other party members' auras, curses and the rest, from builds exported with Export Support), read it with party_get and change it with party_set; party_set also turns the open build's own Export Support on or off.",
 	"builds_manage copies, renames, moves and deletes saved builds and folders, build_export_planner writes .build files for the in-game build planner and build_import_planner adds a tree or skills from one, and build_upload publishes the build and returns its link; deleting and uploading need the user's agreement (user_agreed).",
-	"The prompts price_check, analyze_build, best_upgrade and party_setup walk through common jobs with these tools.",
+	"The prompts analyze_build, best_upgrade and party_setup walk through common jobs with these tools.",
 	"Tools that change the build or use one of Path of Building's dialogs refuse while the user has a dialog open.",
 }, " ")
 
@@ -103,79 +103,6 @@ local LANGUAGE = "Answer in the language the user writes in. Keep game terms (it
 	.. "stat names) exactly as Path of Building shows them, untranslated."
 
 local PROMPTS = {
-	{
-		name = "price_check",
-		title = "Price check an item",
-		description = "Prices an item the user wants to sell: quick sale, fair and ceiling prices from comparable trade site "
-			.. "listings, with what the price is based on and how to list it.",
-		arguments = {
-			{ name = "item", description = "The item text as the game copies it (Ctrl+Alt+C; Ctrl+C works too).", required = true },
-		},
-		text = function(args)
-			return t_concat({
-				"Price this Path of Exile 2 item, which the user wants to sell. The item, as the game copies it:",
-				"",
-				args.item,
-				"",
-				"Do everything yourself with Path of Building's tools: do not ask the user to open links, click or copy listings. "
-					.. "Never guess a price; if something is missing, say what.",
-				"",
-				"Steps:",
-				"1. Call trade_price with 'item' set to the text above, as it is. Pass 'league' only if the user names one; "
-					.. "otherwise the tool picks it. It reads the item, picks what drives its price, runs at most 3 searches of "
-					.. "Instant Buyout listings (loosening or tightening them itself), converts every price with the Currency "
-					.. "Exchange rates and sums up the cheapest listings. It needs Path of Building logged in to Path of Exile "
-					.. "(the Import/Export tab's 'Authorize with Path of Exile'), except for bulk items, and no build. If it "
-					.. "says Path of Building is not logged in, ask the user to log in there, and stop.",
-				"2. Read 'verdict':",
-				"   - 'priced': use price.quickSale, price.fair and price.ceiling, 'confidence', 'reasons', 'notes', "
-					.. "'filters', 'searches' and 'link'.",
-				"   - 'cheap': it sells for under an exalted orb. Answer \"vendor it, or under 1 exalted orb\", with how many "
-					.. "listings were found and the cheapest price, without refining.",
-				"   - 'bulk' (currency, runes, soul cores, gems, fragments, essences, omens): trade_price priced it itself, "
-					.. "per item ('each') and for the stack ('stack'); 'source' says whether from the Currency Exchange or "
-					.. "from the offers on the trade site's currency exchange.",
-				"   - 'not found': no recent comparable listings. For an item that is not bulk, call trade_price again with "
-					.. "'drop' set to the key of the least important filter (the last in 'filters'). If there are still none, "
-					.. "say the item needs pricing by hand and give the last search's 'link'.",
-				"   - 'not priced': the listings, or the bulk item, are only in currencies with no Currency Exchange rate; "
-					.. "say so, with 'reasons'.",
-				"3. If the confidence is low, explain why from 'reasons'. Refine (with 'drop', or a 'query' of your own) only "
-					.. "if the user asks.",
-				"4. If the trade site's rate limit stops it, wait the seconds it says and try once more. Price one item at a time.",
-				"",
-				"Answer in this format:",
-				"- Range: quick sale, fair and ceiling, in exalted orbs, with the divine orb equivalent when over about 1 "
-					.. "divine ('divineInExalted' is the rate). For a bulk item, per item and for the stack.",
-				"- Basis:",
-				"  - how many comparable listings were found and how many went into the price ('searches': total and listings);",
-				"  - the search used and what it asked for ('filters': each one's text and minimum; 'item': base, rarity, "
-					.. "item level, corruption);",
-				"  - the confidence;",
-				"  - the link ('link') for the user to check.",
-				"- Why:",
-				"  - the 2 or 3 things that drive the price (the first entries of 'filters');",
-				"  - what the search loosened or tightened ('notes');",
-				"  - the item's lines the trade site has no filter for ('unmatched'), if any.",
-				"- How to list it:",
-				"  - in exalted orbs below about 1 divine, in divine orbs above;",
-				"  - an Instant Buyout listing sells at its price without asking, so check the price before listing;",
-				"  - if it does not sell in about a day, lower it to the fair or the quick sale price.",
-				"",
-				"Rules:",
-				"- Read only: never buy, never message a seller, never list the item.",
-				"- Speak only of what the result shows. 'filters' holds everything the search asked for: do not say a filter "
-					.. "was missing without looking there, and do not move the range on a hunch (\"it should be worth more "
-					.. "because...\"). If you think something was left out, say what, and offer a search with 'query' or 'drop'.",
-				"- The numbers are Path of Building's and can differ from the lines as pasted (defences and weapon damage are "
-					.. "the item's totals). Use the tool's numbers, and if you quote a line, give both values.",
-				"- If the text was copied with Ctrl+C (no modifier tiers in it), say that Ctrl+Alt+C gives a more exact price.",
-				"- Reach the trade site only through Path of Building's tools, never from a terminal or a browser. Never ask "
-					.. "for a cookie, a token or a password.",
-				"- " .. LANGUAGE,
-			}, "\n")
-		end,
-	},
 	{
 		name = "analyze_build",
 		title = "Analyze the open build",
@@ -208,8 +135,8 @@ local PROMPTS = {
 	{
 		name = "best_upgrade",
 		title = "Find the best upgrade",
-		description = "Finds and measures item upgrades for the open build: uniques, rare templates and, when the user "
-			.. "agrees, trade site listings, ranked by what each would change.",
+		description = "Finds and measures item upgrades for the open build: uniques, rare templates and items the user "
+			.. "picks from a trade search made for the build, ranked by what each would change.",
 		arguments = {
 			{ name = "slot", description = "The slot to upgrade, for example 'Helmet' or 'Ring 1' (optional: otherwise the weakest).", required = false },
 			{ name = "budget", description = "The most to spend, for example '20 exalted' or '2 divine' (optional).", required = false },
@@ -229,14 +156,13 @@ local PROMPTS = {
 				"   - the modifiers to look for in the slot, and what each gives, with items_wishlist;",
 				"   - uniques and Path of Building's rare templates with items_db_search (sorted by the stat that matters);",
 				"   - an item made to order with items_craft, which returns its text;",
-				"   - the trade site: trade_query builds the Items tab Trader's weighted search for a slot, and trade_search runs "
-					.. "it and measures every listing on the build, with its price"
+				"   - the trade site: trade_query builds the search for the slot"
 					.. (args.budget and " (pass the budget as 'maxPrice' and 'maxPriceCurrency')" or "")
-					.. ". It needs Path of Building logged in to Path of Exile, and the trade site allows few searches: "
-					.. (args.budget and "search once per slot." or "search only if the user agrees."),
-				"4. Measure every candidate with simulate in that slot and rank them by the change it measures, with prices; never "
-					.. "recommend what stands under 'blocked', but say what is missing. Quote the numbers; never estimate them.",
-				"5. Equip one with items_set only if the user asks. Nothing is bought: give the trade listing for the user to buy.",
+					.. "; give the user its link ('link'), ask them to open it and to paste the items they like.",
+				"4. Measure the candidates together with items_compare and rank them by what it says; never recommend what stands "
+					.. "under 'blocked', but say what is missing. Quote the numbers; never estimate them. Path of Building knows no "
+					.. "prices, so weigh what the user says about them.",
+				"5. Equip one with items_set only if the user asks. The user buys on the trade site themselves.",
 				"",
 				LANGUAGE,
 			}, "\n")
