@@ -32,7 +32,7 @@ It is still an AI and can be wrong. Check a suggestion in the window before you 
 
 ## Get started
 
-You need Windows and an AI app that can use local MCP servers. The Claude desktop app is the easiest.
+You need Windows and an AI app that can use local MCP servers. The Claude desktop app is the easiest. On Linux it runs through Wine: [here is how](docs/mcp.md#on-linux).
 
 1. **Install it.** Download `Path-of-MCP-2-Setup.exe` from the [latest release](https://github.com/rarepops/path-of-mcp-2/releases/latest) and run it. It is not signed, so Windows may warn you: click **More info**, then **Run anyway**. It installs next to the official Path of Building, leaves that one alone and shows the same builds.
 2. **Turn it on.** Open **Options** (bottom left), click **Configure...** next to *Local MCP server*, tick **Enable MCP server** and click **Save**.
@@ -65,7 +65,7 @@ There is a portable version as well. [The guide](docs/mcp.md#running-path-of-mcp
 - **Some things it cannot see:** how many support sockets your gems have, what you own, and what feels good to play.
 - **It does not know prices.** It tells you what each item does for your build. Whether that is worth the money is for you and your AI to weigh.
 - **New patches take a while.** A change in the game has to reach Path of Building first, and then this fork.
-- **Windows only,** with Path of Building open while the AI works in it.
+- **It is made for Windows.** On Linux it runs through Wine, but without the extension for the Claude desktop app. On both, Path of Building has to be open while the AI works in it.
 
 ## The rest of Path of Building
 
@@ -79,7 +79,7 @@ How it works inside is in [the guide](docs/mcp.md#for-developers). To contribute
 
 ## Credits
 
-Path of Building is the work of the [Path of Building Community](https://github.com/PathOfBuildingCommunity) and its [contributors](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/graphs/contributors). The MCP server is the work of [Filipe Cavalcante](https://github.com/filipecavalc), whose [PathOfBuilding-PoE2-mcp](https://github.com/filipecavalc/PathOfBuilding-PoE2-mcp) this project is based on.
+Path of Building is the work of the [Path of Building Community](https://github.com/PathOfBuildingCommunity) and its [contributors](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/graphs/contributors). The MCP server this project is based on can be found at [filipecavalc/PathOfBuilding-PoE2-mcp](https://github.com/filipecavalc/PathOfBuilding-PoE2-mcp).
 
 ## Licence
 

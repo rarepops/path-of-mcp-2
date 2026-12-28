@@ -45,6 +45,23 @@ the copy's own `src` folder (`src\Builds` and `src\Settings.xml`). It runs in De
 its file when the build is closed or replaced**, so use copies of your builds there, never your real builds folder. It
 does not update itself: run `git pull` in the copy.
 
+### On Linux
+
+It runs through [Wine](https://www.winehq.org), as the official one does. Tried on 2026-12-28 with Ubuntu 24.04 and its
+own packages (Wine 9.0, Node.js 18): the window, the tools, Claude Code's connector and an update work as on Windows.
+
+1. Install Wine and Node.js, on Ubuntu with `sudo apt install wine nodejs`. Wine then says that `wine32` is missing: it
+   is not needed.
+2. Extract `Path-of-MCP-2-Portable.zip` to a new folder, say `~/path-of-mcp-2`, and start it there with
+   `wine "Path of Building-PoE2.exe"`.
+3. Turn the server on as described below.
+4. For Claude Code, run this instead of the line **Copy for Claude Code** gives, which has the path as Windows writes it:
+   `claude mcp add --scope user path-of-building-poe2 -- node ~/path-of-mcp-2/Modules/McpConnector.js`. Other clients
+   connect over HTTP, as on Windows.
+
+The extension for the Claude desktop app and the `app_start` tool are for Windows only. Not tried on Linux: the installer,
+and signing in to Path of Exile.
+
 ## Turning it on
 
 1. Open **Options** (bottom left) and, under *Application options*, click **Configure...** next to *Local MCP server*.
