@@ -134,10 +134,16 @@ local function ratioOf(now, new)
 	return 1 + (new - now) / m_abs(now ~= 0 and now or 1)
 end
 
+--- What 'gain' is, for the results that give one.
+T.GAIN_NOTE = "gain adds up each goal's change in percent times its weight, less the price of what 'lost' names (3 "
+	.. "a point of resistance, 1 a percent of movement speed, 2 a point of an attribute requirement, Spirit, Mana "
+	.. "or Life and 50 more for one the build meets today)"
+
 --- What a build aims for: its goals (weights, as T.StatWeights gives them) beside base, a calculator output of
 --- the build. score(output) is the goals as one number, less the price of what the output lacks of what the build
 --- has and needs; stats(output, from) each goal's change from base, or from another output, in percent of base's
---- value, by stat; lost(output) what it lacks, by name, or nil; describe() the goals, with what the build has of each.
+--- value, by stat; lost(output) what it lacks, by name, or nil; beside(output) the gain, the stats and what is lost
+--- together, for a result; describe() the goals, with what the build has of each.
 function T.Goals(weights, base)
 	local goals, floors = { }, { }
 	for _, weight in ipairs(weights) do
@@ -167,7 +173,7 @@ function T.Goals(weights, base)
 		return cost, lost
 	end
 
-	return {
+	local measures = {
 		score = function(output)
 			local sum = 0
 			for _, goal in ipairs(goals) do
@@ -200,4 +206,9 @@ function T.Goals(weights, base)
 			return T.Array(list)
 		end,
 	}
+	function measures.beside(output)
+		return { gain = round(100 * (measures.score(output) - measures.score(base)), 1), stats = measures.stats(output),
+			lost = measures.lost(output) }
+	end
+	return measures
 end

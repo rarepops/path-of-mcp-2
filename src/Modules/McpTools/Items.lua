@@ -1020,6 +1020,23 @@ local function newItemSources(request)
 	return (request.text and 1 or 0) + (request.unique and 1 or 0) + (request.rare and 1 or 0)
 end
 
+-- The item an 'equip' change gives, as planned, its id, and whether it is a new one.
+local function plannedItem(tab, plan, request, where)
+	if newItemSources(request) + (request.item ~= nil and 1 or 0) ~= 1 then
+		T.Fail("%s: give the item to equip, one of a build item ('item'), a new one's text ('text'), a unique ('unique') "
+			.. "or a rare template ('rare') by name.", where)
+	elseif request.item ~= nil and (request.copyAugments ~= nil or request.variants ~= nil) then
+		T.Fail("%s: 'copyAugments' and 'variants' are for a new item; edit a build item with an 'edit' change.", where)
+	elseif request.item ~= nil then
+		-- An item an earlier change adds has its id only once it is added
+		return findItem(plan.items, plan.order, request.item, where .. ": ")
+	end
+	local item, id = plannedNewItem(tab, request, where), nextItemId(plan)
+	plan.items[id] = item
+	t_insert(plan.order, id)
+	return item, id, true
+end
+
 -- What an edit changes with the editor's controls, in the order editInEditor makes the changes.
 local EDIT_CONTROLS = { "variants", "runeSockets", "runes", "jewelSockets", "quality", "catalyst", "catalystQuality" }
 local EDIT_FIELDS = { item = true, text = true, copyAugments = true }
@@ -1053,27 +1070,9 @@ local ITEM_ACTIONS = {
 	equip = {
 		fields = { text = true, unique = true, rare = true, variants = true, item = true, slot = true, copyAugments = true },
 		plan = function(tab, plan, step, where)
-			local request = step.request
-			if newItemSources(request) + (request.item ~= nil and 1 or 0) ~= 1 then
-				T.Fail("%s: give the item to equip, one of a build item ('item'), a new one's text ('text'), a unique ('unique') "
-					.. "or a rare template ('rare') by name.", where)
-			elseif request.item ~= nil and (request.copyAugments ~= nil or request.variants ~= nil) then
-				T.Fail("%s: 'copyAugments' and 'variants' are for a new item; edit a build item with an 'edit' change.", where)
-			end
-			local item, id
-			if request.item == nil then
-				item = plannedNewItem(tab, request, where)
-				id = nextItemId(plan)
-				plan.items[id] = item
-				t_insert(plan.order, id)
-				step.new = true
-			else
-				-- An item an earlier change adds has its id only once it is added
-				item, id = findItem(plan.items, plan.order, request.item, where .. ": ")
-			end
-			step.item, step.id = item, id
-			step.slot = planSlot(tab, plan, item, request.slot, where)
-			plan.set[step.slot.slotName].selItemId = id
+			step.item, step.id, step.new = plannedItem(tab, plan, step.request, where)
+			step.slot = planSlot(tab, plan, step.item, step.request.slot, where)
+			plan.set[step.slot.slotName].selItemId = step.id
 			plan.itemsChangedBy = plan.itemsChangedBy or "an earlier change in this call changes them"
 		end,
 		apply = function(tab, step)
@@ -1968,15 +1967,49 @@ local function reportToggles(build, plan, toggled, changedSlot, sim)
 	sim.simulated.toggle = T.Array(sim.simulated.toggle)
 end
 
--- Path of Building calculates with the main skill's weapon set: note a change in another set's slots, or in their jewel sockets.
-local function noteOtherWeaponSet(build, changedSlot, notes, measured)
-	local weaponSet = changedSlot and (changedSlot.weaponSet or (changedSlot.parentSlot and changedSlot.parentSlot.weaponSet))
+-- Path of Building calculates with the main skill's weapon set (measured: the stand-in's): that set, when a slot, or the
+-- weapon a jewel socket is in, is in another one; else nil.
+local function otherSetCalculated(build, slot, measured)
+	local weaponSet = slot.weaponSet or (slot.parentSlot and slot.parentSlot.weaponSet)
 	local mainEnv = (measured or build).calcsTab.mainEnv
-	local calcWeaponSet = mainEnv and mainEnv.weaponSet
-	if weaponSet and calcWeaponSet and weaponSet ~= calcWeaponSet then
+	return weaponSet and mainEnv and mainEnv.weaponSet ~= weaponSet and mainEnv.weaponSet or nil
+end
+
+-- Note a change in the slots of a weapon set Path of Building does not calculate with, or in their jewel sockets.
+local function noteOtherWeaponSet(build, changedSlot, notes, measured)
+	local calcWeaponSet = changedSlot and otherSetCalculated(build, changedSlot, measured)
+	if calcWeaponSet then
 		t_insert(notes, s_format("Path of Building calculates with weapon set %d, %s, so %s changes nothing there.", calcWeaponSet,
 			measured and "the measured skill's" or "the main skill's", changedSlot.slotName))
 	end
+end
+
+--- The slots to try an item in, by name, for an 'equip' request of T.SimulateItems that names none: every slot the window
+--- shows that takes it, of the weapon set Path of Building calculates with. An item the build wears stays where it is: the
+--- calculator changes one slot at a time, so in another one it would be worn twice.
+function T.SlotsToTry(build, request)
+	local tab = build.itemsTab
+	local plan = newPlan(tab, tab.activeItemSet, shownWeaponSet(tab))
+	local item, id = plannedItem(tab, plan, request, "equip")
+	local fitting, names, calcWeaponSet = slotsThatFit(tab, plan, item), { }, nil
+	for _, slotName in ipairs(fitting) do
+		local slot = tab.slots[slotName]
+		local otherSet = otherSetCalculated(build, slot)
+		if slot.selItemId == id then
+			return { slotName }
+		elseif otherSet then
+			calcWeaponSet = otherSet
+		else
+			t_insert(names, slotName)
+		end
+	end
+	if calcWeaponSet and not names[1] then
+		T.Fail("equip: '%s' goes only in %s, and Path of Building calculates with weapon set %d, the main skill's; show that "
+			.. "one first (items_set's 'weaponSet').", item.name, t_concat(fitting, ", "), calcWeaponSet)
+	elseif not names[1] then
+		T.Fail("equip: '%s' goes in no slot the window shows.", item.name)
+	end
+	return names
 end
 
 --- simulate's Items tab changes, checked as items_set checks them, without changing the window: one item

@@ -9,7 +9,7 @@ local LEGACY = "2025-11-25"
 
 -- Tools other changes are adding at the same time; a prompt may name them before their files register them.
 local COMING = { "loadouts_get", "loadouts_set", "party_get", "party_set", "skills_minions", "items_craft",
-	"build_export_planner", "builds_manage", "build_upload", "items_compare" }
+	"build_export_planner", "builds_manage", "build_upload" }
 
 local SUPPORT = "https://pobb.in/abc"
 

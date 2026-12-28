@@ -1496,12 +1496,6 @@ local function searchSlot(proxy, bases, quality, goals, measure)
 	return { base = found.base, item = item, output = output, parts = parts, alternatives = alternatives, top = measure(top) }
 end
 
--- What an output does beside the build as it is: the gain in the goals, each goal's change, and what is lost.
-local function beside(goals, current, output)
-	return { gain = round(100 * (goals.score(output) - goals.score(current)), 1), stats = goals.stats(output),
-		lost = goals.lost(output) }
-end
-
 -- A wished item's modifiers, the most valuable first, each with its text and tier as its dropdown shows them.
 local function wishedModifiers(proxy, found)
 	local shown = { }
@@ -1534,8 +1528,7 @@ local function searchInFrames(build, weights, quality, maxLevel, slots, skipped,
 				end
 				return output
 			end
-			local current = calculate({ })
-			local goals = T.Goals(weights, current)
+			local goals = T.Goals(weights, calculate({ }))
 			local proxy = standIn(itemsTab, nil)
 			local found, began = { }, GetTime()
 			for _, wanted in ipairs(slots) do
@@ -1557,32 +1550,30 @@ local function searchInFrames(build, weights, quality, maxLevel, slots, skipped,
 					t_insert(skipped, { slot = slot.slotName, why = why })
 				end
 			end
-			local note = "gain adds up each goal's change in percent times its weight, less the price of what 'lost' names (3 "
-				.. "a point of resistance, 1 a percent of movement speed, 2 a point of an attribute requirement, Spirit, Mana "
-				.. "or Life and 50 more for one the build meets today); "
+			local note = T.GAIN_NOTE .. "; "
 			if single then
 				local slot, searched = found[1], found[1].searched
-				local result = beside(goals, current, searched.output)
+				local result = goals.beside(searched.output)
 				result.slot, result.worn, result.base = slot.slot, slot.worn, searched.base
 				result.goals, result.quality = goals.describe(), quality
 				result.item = searched.item:BuildRaw()
 				result.modifiers = wishedModifiers(proxy, searched)
 				result.alternatives = T.Array(searched.alternatives)
-				result.bestRolls = beside(goals, current, searched.top)
+				result.bestRolls = goals.beside(searched.top)
 				result.note = note .. "the item is a wish: try it with simulate, look for it with trade_query."
 				return result
 			end
 			local list = { }
 			for order, slot in ipairs(found) do
 				local searched = slot.searched
-				local entry = beside(goals, current, searched.output)
+				local entry = goals.beside(searched.output)
 				entry.slot, entry.worn, entry.base = slot.slot, slot.worn, searched.base
 				local texts = { }
 				for _, modifier in ipairs(wishedModifiers(proxy, searched)) do
 					t_insert(texts, modifier.text)
 				end
 				entry.modifiers = T.Array(texts)
-				local best = beside(goals, current, searched.top)
+				local best = goals.beside(searched.top)
 				entry.bestRolls = { gain = best.gain, stats = best.stats }
 				entry.order = order
 				t_insert(list, entry)

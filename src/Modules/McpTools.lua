@@ -512,6 +512,15 @@ function Registry:Helpers()
 		error({ mcpFailure = message }, 0)
 	end
 
+	--- What fn(...) returns; when it fails, nil and the message a call would fail with.
+	function T.Try(fn, ...)
+		local ok, result = pcall(fn, ...)
+		if ok then
+			return result
+		end
+		return nil, failureMessage(result)
+	end
+
 	--- The open build, or fail with a message saying what to do.
 	function T.Build()
 		local build = main.modes["BUILD"]

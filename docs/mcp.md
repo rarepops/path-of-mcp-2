@@ -195,6 +195,7 @@ The tools of Path of Building's server. The connector adds one of its own, `app_
 | `party_set` | Import a party member's build (a code, a link or a saved build exported with Export Support) into a destination, replacing or appending; clear a destination; replace a box's text; Disable Party Effects and Rebuild All; turn the open build's Export Support on or off |
 | `import_character` | List the characters of the Path of Exile account Path of Building is signed in to, and import one into the open build through the Import/Export tab |
 | `simulate` | What a change would do, without making it: one item in a slot (or a slot emptied) or one character rune, flasks and charms turned on or off, passives removed and allocated, gems and skill groups, Configuration options; measured by the main skill or another one; the side bar stats that change, as Path of Building's tooltips word them, what the game would not allow afterwards (`blocked`, `alreadyBlocked`), and raw numbers before and after |
+| `items_compare` | Compares up to 20 items for the build (pasted, written by hand, in the build, uniques, rare templates), each in the slot given or in the best of those that take it, and lists them best first: how far each moves the goals (the Trader's stat weights), the side bar stats that change, what the build would lose, and what the game would not allow (`blocked`), those last; nothing in the build changes |
 | `calcs_breakdown` | The Calcs tab's cells with the values it shows, for the skill, mode and actor it details or another chosen for the call; one cell's breakdown, as hovering it shows it (the formula's lines, the tables of modifiers with their source, items, damage types) |
 | `trade_query` | The weighted trade search the Items tab's Trader ("Find best") builds for a slot, a jewel socket or one of its unique rows, with the Query Options dialog's choices and the stat weights: the query, the weighted stats in readable form and the link for you to open on the trade site (spread over frames so the window keeps responding) |
 
@@ -576,6 +577,20 @@ tooltips show, and nothing in the build or the window changes.
   calculates with the measured skill's weapon set, so an item in the other set changes nothing (the result says so too).
 - Measured on real builds: at most 0.09 s and about 1 KB, with gems or `mainSkill` 0.1 s, at most 0.5 s, so it answers at
   once. For the best supports of a skill, use `skills_best_supports`; `skills_rank_supports` ranks single gems.
+
+`items_compare` does for up to 20 items what `simulate` does for one, and puts them in order: what you pasted from the game
+or the trade site, what the client found or wrote, the build's own items, uniques and rare templates, in one list.
+
+- Each item goes in the slot it names, else in the one given for all, else in the slot where it does most: of those the
+  window shows and that take it, in the weapon set Path of Building calculates with, and the passive tree's allocated
+  sockets. An item the build wears is measured where it is.
+- The goals, `gain`, `stats` and `lost` are those of `items_wishlist`; the side bar stats, `blocked` and the raw `fields`
+  are those `simulate` gives for the item alone. What the game would not allow comes last, whatever it gains. An item
+  that cannot be read or goes in no slot is named in `skipped`, with why, and the others are compared.
+- Path of Building knows no prices, so the result has none: weighing them is up to you and the client.
+- It works a little every frame; if the build changes meanwhile, it stops and says to run it again. Measured headless on the
+  Grim Pillars build: 20 rings, each in both ring slots, 0.2 s and 17 KB (21 KB with 10 `fields`; the limit is 48 KB), 20
+  jewels, each in 6 sockets, 0.4 s; in the window it takes somewhat longer, as every frame is drawn too.
 
 `calcs_breakdown` reads the Calcs tab as it draws it: the cells' values, and a cell's breakdown through the tab's own
 breakdown pane, run on a stand-in so the user's pinned breakdown stays as it is.

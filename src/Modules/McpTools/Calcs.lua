@@ -2,7 +2,7 @@
 --
 -- Module: MCP Tools - Calcs
 -- What a change would do, worked out with Path of Building's own calculator as its tooltips work it out
--- (simulate), and the Calcs tab.
+-- (simulate), the same for a list of items (items_compare), and the Calcs tab.
 --
 -- simulate checks its changes with the other tabs' own checks, which their tool files give it through T
 -- (Items, Tree, Config, Skills); this file loads only after them, and only if they loaded.
@@ -11,6 +11,7 @@ local T = ...
 
 local t_insert = table.insert
 local t_concat = table.concat
+local t_sort = table.sort
 local s_format = string.format
 
 assert(T.SimulateItems and T.SIMULATE_ITEMS_INPUT, "simulate needs the Items tools, which did not load")
@@ -18,6 +19,7 @@ assert(T.SimulatePassives and T.SIMULATE_TREE_INPUT, "simulate needs the Tree to
 assert(T.SimulateConfig and T.SIMULATE_CONFIG_INPUT, "simulate needs the Configuration tools, which did not load")
 assert(T.SimulateSkills and T.SIMULATE_SKILLS_INPUT and T.Apart, "simulate needs the Skills tools, which did not load")
 assert(T.Problems and T.NewProblems, "simulate needs the rules")
+assert(T.Goals and T.StatWeights, "items_compare needs the goals")
 
 -- A number fit for JSON (dkjson refuses NaN and infinities), as calculated.
 local function finite(value)
@@ -61,6 +63,60 @@ for _, input in ipairs({ T.SIMULATE_ITEMS_INPUT, T.SIMULATE_TREE_INPUT, T.SIMULA
 	end
 end
 
+-- What the build lacks as it is, to tell it apart from what a change makes it lack. base: its calculator's output.
+local function problemsNow(build, base)
+	return T.Problems({
+		build = build,
+		output = base,
+		spec = build.spec,
+		warnings = build.calcsTab.mainEnv.itemWarnings,
+		itemIn = function(slot)
+			return build.itemsTab.items[slot.selItemId]
+		end,
+	})
+end
+
+-- The calculator's output after a change (items: T.SimulateItems'), and what the build then lacks. worker: the build, or
+-- its stand-in, that calculates; a trial writes its warnings there.
+local function workOut(build, worker, calcFunc, items)
+	local after
+	local output = items.withToggles(function()
+		local mainEnv, override = worker.calcsTab.mainEnv, items.override
+		local kept = mainEnv.itemWarnings
+		mainEnv.itemWarnings = { }
+		local done, output = pcall(calcFunc, override)
+		local warnings = mainEnv.itemWarnings
+		mainEnv.itemWarnings = kept
+		if not done then
+			error(output, 0)
+		end
+		after = T.Problems({
+			build = worker,
+			output = output,
+			spec = override.spec or build.spec,
+			warnings = warnings,
+			itemIn = function(slot)
+				if slot.slotName == override.repSlotName then
+					return override.repItem
+				end
+				return build.itemsTab.items[slot.selItemId]
+			end,
+		})
+		return output
+	end)
+	return output, after
+end
+
+-- What the game would not allow after a change, and why it would not have the item put in; apart from it, what it did not
+-- allow before either. Each a list for the result, or nil.
+local function blockedAfter(before, after, item)
+	local blocked, already = T.NewProblems(before, after)
+	for _, reason in ipairs(item and T.ItemBlocked(item) or { }) do
+		t_insert(blocked, s_format("%s: %s", item.name, reason))
+	end
+	return blocked[1] and T.Array(blocked) or nil, already[1] and T.Array(already) or nil
+end
+
 -- Work the changes out on the build. With skills (T.SimulateSkills), its stand-in calculates the numbers.
 local function simulate(build, args, skills)
 	-- The passives first: the items' jewel sockets are checked against the tree they leave
@@ -86,64 +142,26 @@ local function simulate(build, args, skills)
 			notes[1] and (" " .. t_concat(notes, " ")) or "")
 	end
 	local calcFunc, base = build.calcsTab:GetMiscCalculator()
-	-- What the build lacks as it is, to tell it apart from what the changes make it lack
-	local before = T.Problems({
-		build = build,
-		output = base,
-		spec = build.spec,
-		warnings = build.calcsTab.mainEnv.itemWarnings,
-		itemIn = function(slot)
-			return build.itemsTab.items[slot.selItemId]
-		end,
-	})
+	local before = problemsNow(build, base)
 	if skills then
 		calcFunc, base = skills.calcFunc, skills.base or base
 	end
-	-- The build, or its stand-in, that calculates: a trial writes its warnings there
-	local worker = skills and skills.build or build
 	local after
-	local function calculate()
-		return items.withToggles(function()
-			local mainEnv, override = worker.calcsTab.mainEnv, items.override
-			local kept = mainEnv.itemWarnings
-			mainEnv.itemWarnings = { }
-			local done, output = pcall(calcFunc, override)
-			local warnings = mainEnv.itemWarnings
-			mainEnv.itemWarnings = kept
-			if not done then
-				error(output, 0)
-			end
-			after = T.Problems({
-				build = worker,
-				output = output,
-				spec = override.spec or build.spec,
-				warnings = warnings,
-				itemIn = function(slot)
-					if slot.slotName == override.repSlotName then
-						return override.repItem
-					end
-					return build.itemsTab.items[slot.selItemId]
-				end,
-			})
-			return output
-		end)
-	end
-	local output = config.withOptions(calculate)
+	local output = config.withOptions(function()
+		local numbers
+		numbers, after = workOut(build, skills and skills.build or build, calcFunc, items)
+		return numbers
+	end)
 	if passives then
 		simulated.passives.points = passives.points(output)
 	end
-	local blocked, already = T.NewProblems(before, after)
-	if items.item then
-		for _, reason in ipairs(T.ItemBlocked(items.item)) do
-			t_insert(blocked, s_format("%s: %s", items.item.name, reason))
-		end
-	end
+	local blocked, already = blockedAfter(before, after, items.item)
 	local result = {
 		simulated = simulated,
 		-- The main skill of the build given decides which stats are worded: the stand-in's when it calculates
 		statChanges = T.StatChanges(skills and skills.build or build, base, output),
-		blocked = blocked[1] and T.Array(blocked) or nil,
-		alreadyBlocked = already[1] and T.Array(already) or nil,
+		blocked = blocked,
+		alreadyBlocked = already,
 		notes = notes[1] and T.Array(notes) or nil,
 	}
 	if args.fields then
@@ -190,6 +208,177 @@ T.Tool {
 		return T.Apart(function()
 			return simulate(build, args, T.SimulateSkills(build, { groups = groups, mainSkill = measured }))
 		end)
+	end,
+}
+
+------------------------------------------------------------------------------
+-- Comparing items
+------------------------------------------------------------------------------
+
+local COMPARE_ITEMS = 20
+-- A comparison's share of a frame, as the Items tab's sorts take theirs, and the longest it may take.
+local COMPARE_FRAME_MS = 50
+local COMPARE_TIMEOUT_SECONDS = 120
+
+-- An argument's schema without its descriptions, which the tool it is from gives.
+local function undescribed(schema)
+	local copy = { }
+	for key, value in pairs(schema) do
+		if key ~= "description" then
+			copy[key] = type(value) == "table" and undescribed(value) or value
+		end
+	end
+	return copy
+end
+
+-- Whether one item, or one slot for an item, comes before another: what the game allows, then what gains more, then the
+-- first given.
+local function comesFirst(a, b)
+	if (a.blocked == nil) ~= (b.blocked == nil) then
+		return a.blocked == nil
+	elseif a.gain ~= b.gain then
+		return a.gain > b.gain
+	end
+	return a.index < b.index
+end
+
+-- items_compare's result: each item in the slot where it is best, the best first, and why the others cannot be compared.
+-- pause() is called between two calculations.
+local function compareItems(build, args, weights, pause)
+	local calcFunc, base = build.calcsTab:GetMiscCalculator()
+	local goals, before = T.Goals(weights, base), problemsNow(build, base)
+	local known = { }
+	-- An output's raw values for the fields asked
+	local function valuesOf(output)
+		local values = { }
+		for _, field in ipairs(args.fields or { }) do
+			known[field] = known[field] or type(output[field]) == "number"
+			values[field] = finite(output[field])
+		end
+		return args.fields and T.Object(values) or nil
+	end
+	-- An item in a slot, as simulate works it out for it alone
+	local function inSlot(index, request, slotName)
+		local equip = copyTable(request, true)
+		equip.slot = slotName
+		local items = T.SimulateItems(build, { equip = equip })
+		local output, after = workOut(build, build, calcFunc, items)
+		local entry = items.simulated.equip
+		for key, value in pairs(goals.beside(output)) do
+			entry[key] = value
+		end
+		entry.index = index
+		entry.statChanges = T.StatChanges(build, base, output)
+		entry.blocked = blockedAfter(before, after, items.item)
+		entry.notes = items.notes[1] and T.Array(items.notes) or nil
+		entry.values = valuesOf(output)
+		return entry
+	end
+
+	local list, skipped = { }, { }
+	for index, request in ipairs(args.items) do
+		local best, why
+		local slots = { request.slot or args.slot }
+		if not slots[1] then
+			slots, why = T.Try(T.SlotsToTry, build, request)
+		end
+		for _, slotName in ipairs(slots or { }) do
+			local entry
+			entry, why = T.Try(inSlot, index, request, slotName)
+			if entry and (not best or comesFirst(entry, best)) then
+				best = entry
+			end
+			pause()
+		end
+		if best then
+			t_insert(list, best)
+		else
+			t_insert(skipped, { index = index, why = (why:gsub("^equip: ", "")) })
+		end
+	end
+	if not list[1] then
+		local reasons = { }
+		for _, entry in ipairs(skipped) do
+			t_insert(reasons, s_format("%d: %s", entry.index, entry.why))
+		end
+		T.Fail("No item is left to compare. %s", t_concat(reasons, " "))
+	end
+	t_sort(list, comesFirst)
+	local current, missing = valuesOf(base), { }
+	for _, field in ipairs(args.fields or { }) do
+		if not known[field] then
+			t_insert(missing, field)
+		end
+	end
+	return {
+		goals = goals.describe(),
+		items = T.Array(list),
+		skipped = skipped[1] and T.Array(skipped) or nil,
+		current = current,
+		missing = missing[1] and T.Array(missing) or nil,
+		note = T.GAIN_NOTE .. ".",
+	}
+end
+
+T.Tool {
+	name = "items_compare",
+	title = "Compare items for a slot",
+	description = "Compares items for the open build: each is put in its slot in turn and worked out with Path of Building's own "
+		.. "calculator, without changing the build. Items come as simulate's 'equip' takes them: the text copied from the game "
+		.. "or the trade site, or written by hand in that form, a build item, a unique or a rare template. The result lists "
+		.. "them best first, those the game would not allow last, each with its place in your list, the slot, what it "
+		.. "replaces, 'gain' and 'stats' (how far it moves the goals), 'statChanges' as simulate words them, 'lost' (what the "
+		.. "build has and needs and would lose) and 'blocked'. Goals are the weights given, else the build's saved Trader "
+		.. "weights, else Full DPS 1 and Effective Hit Pool 0.5. Without a slot, an item is tried in every slot that takes it "
+		.. "and its best one counts. Path of Building knows no prices: weigh those yourself. Takes a little every frame, so "
+		.. "the window keeps responding, and stops if the build changes.",
+	readOnly = true,
+	idempotent = true,
+	input = {
+		items = { type = "array", minItems = 1, maxItems = COMPARE_ITEMS, items = undescribed(T.SIMULATE_ITEMS_INPUT.equip),
+			description = "The items, each with the fields of simulate's 'equip', 'slot' included." },
+		slot = { type = "string", maxLength = 100, description = "The slot for the items that name none, by the window's name ('Ring 2')." },
+		weights = T.WEIGHTS_INPUT,
+		fields = { type = "array", maxItems = 100, items = { type = "string", maxLength = 100 }, description = "Output fields, as "
+			.. "simulate takes them, to give for each item ('values') and once for the build as it is ('current'), unrounded." },
+	},
+	required = { "items" },
+	-- Measured on a real build (a level 93 Blood Mage), 20 items at a time: real rings 17 KB, 21 KB with 10 fields, and no
+	-- other slot's items more; at most 0.3 s of calculation, 20 jewels in 6 sockets 0.4 s
+	maxBytes = 48 * 1024,
+	run = function(args)
+		local build = T.Build()
+		build:ProcessBuildFlag()
+		local itemsTab = build.itemsTab
+		if args.slot then
+			T.FindItemSlot(itemsTab, args.slot, "slot")
+		end
+		local weights = T.StatWeights(itemsTab.tradeQuery, args.weights)
+		return T.Defer(function(resolve)
+			local revision, frameStart = build.outputRevision, nil
+			local comparison = coroutine.create(function()
+				return compareItems(build, args, weights, function()
+					if GetTime() - frameStart >= COMPARE_FRAME_MS then
+						coroutine.yield()
+					end
+				end)
+			end)
+			return function()
+				if main.mode ~= "BUILD" or build.itemsTab ~= itemsTab or build.buildFlag or build.outputRevision ~= revision then
+					T.Fail("The build changed while the items were compared; run it again.")
+				end
+				frameStart = GetTime()
+				local resumed, result = coroutine.resume(comparison)
+				if not resumed then
+					error(result, 0)
+				end
+				if coroutine.status(comparison) == "dead" then
+					T.Settle(resolve, function()
+						return result
+					end)
+				end
+			end
+		end, COMPARE_TIMEOUT_SECONDS)
 	end,
 }
 

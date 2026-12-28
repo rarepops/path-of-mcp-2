@@ -1,7 +1,18 @@
 local McpTools = LoadModule("Modules/McpTools")
 local McpProtocol = LoadModule("Modules/McpProtocol")
+local dkjson = require "dkjson"
 
 local registry
+
+local function readFixture(name)
+	local file = assert(io.open("../spec/System/fixtures/" .. name, "r"))
+	local text = file:read("*a")
+	file:close()
+	return text
+end
+
+-- A real PoE2 build (a level 93 Blood Mage), as saved by Path of Building.
+local GRIM_PILLARS = readFixture("McpTrade - Grim Pillars.xml")
 
 -- Path of Building's own side bar comparison. TestItemsTab_spec replaces it on the build, a table every
 -- spec shares, and leaves it replaced; the results here report what it writes.
@@ -918,9 +929,6 @@ describe("MCP calcs tools", function()
 	describe("simulate with skill groups and gems", function()
 		-- A level 93 Blood Mage: groups 1 Comet (the main one, with 5 supports), 2 Spark, 3 Orb of Storms, 4 Frost Bomb, 5
 		-- Siphon Elements, 6 Life Remnants (a passive's), 7 Mana Remnants, 8 Archmage, 9 Freezing Shards (the staff's).
-		local file = assert(io.open("../spec/System/fixtures/McpTrade - Grim Pillars.xml", "r"))
-		local GRIM_PILLARS = file:read("*a")
-		file:close()
 		local FIELDS = { "FullDPS", "AverageDamage", "TotalDPS", "CombinedDPS", "Speed", "CritChance", "ManaCost",
 			"AreaOfEffectRadius", "Life", "Mana", "SpiritUnreserved", "ReqStr", "ReqDex", "ReqInt" }
 
@@ -1292,6 +1300,327 @@ describe("MCP calcs tools", function()
 			assert.spy(made).was_not_called()
 			ok("simulate", { mainSkill = { group = 2 } })
 			assert.spy(made).was_called()
+		end)
+	end)
+
+	describe("items_compare", function()
+		-- What the goals are made of
+		local FIELDS = { "CombinedDPS", "TotalEHP", "Life", "Mana", "Evasion", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
+			"SpiritUnreserved", "ManaUnreserved", "LifeUnreserved", "FireResist", "ColdResist", "LightningResist", "EffectiveMovementSpeedMod" }
+
+		before_each(function()
+			loadBuildFromXML(GRIM_PILLARS, "Grim Pillars")
+			build.AddStatComparesToTooltip = addStatComparesToTooltip
+			frame()
+			markSaved()
+		end)
+
+		-- Items to compare: twenty rare rings of the trade site, as text
+		local function listedRings()
+			local rings = { }
+			for index, listing in ipairs(dkjson.decode(readFixture("McpTrade - ring listings.json")).result) do
+				local item = listing.item
+				-- One is not identified, and has no name
+				local lines = { "Rarity: " .. item.rarity, item.name ~= "" and item.name or "Unidentified", item.typeLine,
+					"Item Level: " .. item.ilvl, "Implicits: " .. #(item.implicitMods or { }) }
+				for _, name in ipairs({ "implicitMods", "explicitMods", "craftedMods", "desecratedMods", "fracturedMods" }) do
+					for _, mod in ipairs(item[name] or { }) do
+						table.insert(lines, (mod.description:gsub("%[([^%]|]+)|([^%]]+)%]", "%2"):gsub("%[([^%]]+)%]", "%1")))
+					end
+				end
+				rings[index] = { text = table.concat(lines, "\n") }
+			end
+			return rings
+		end
+
+		-- A rare ring written by hand in Path of Building's form
+		local function ring(name, ...)
+			return { text = "Rarity: RARE\n" .. name .. "\nRuby Ring\nItem Level: 80\nImplicits: 0\n" .. table.concat({ ... }, "\n") }
+		end
+
+		-- items_compare's answer, frame by frame: eachFrame(n) runs before the nth. Returns the result, or nil and why, and
+		-- how many frames it took.
+		local function compared(args, eachFrame)
+			local def = registry.tools.find("items_compare")
+			assert.is_truthy(def, "no tool items_compare")
+			assert.is_nil(McpProtocol.ValidateArguments(def.inputSchema, args))
+			local answer
+			registry.tools.call(def, args, function(result, message)
+				assert.is_nil(answer, "answered twice")
+				answer = { result = result, message = message }
+			end)
+			local frames = 0
+			while not answer and frames < 5000 do
+				frames = frames + 1
+				if eachFrame then
+					eachFrame(frames)
+				end
+				registry:OnFrame()
+			end
+			assert.is_truthy(answer, "no answer")
+			return answer.result, answer.message, frames
+		end
+
+		local function compare(args)
+			local result, message = compared(args)
+			assert.is_truthy(result, tostring(message))
+			return result
+		end
+
+		-- What it should say of an item in a slot: what simulate says of it alone, and what that gains on the goals. Also
+		-- the numbers of the build as it is.
+		local function alone(item, slot, weights)
+			local equip = copyTable(item)
+			equip.slot = slot
+			local result = ok("simulate", { equip = equip, fields = FIELDS })
+			local now, new = { }, { }
+			for field, value in pairs(result.values) do
+				now[field], new[field] = value.before, value.after
+			end
+			local goals = registry.T.Goals(registry.T.StatWeights(build.itemsTab.tradeQuery, weights), now)
+			local entry = result.simulated.equip
+			entry.gain, entry.stats, entry.lost = round(100 * (goals.score(new) - goals.score(now)), 1), goals.stats(new), goals.lost(new)
+			entry.statChanges, entry.blocked, entry.notes, entry.values = result.statChanges, result.blocked, result.notes, new
+			return entry, now
+		end
+
+		-- Whether an entry comes before another: what the game allows first, then what gains more
+		local function ahead(a, b)
+			if (a.blocked == nil) ~= (b.blocked == nil) then
+				return a.blocked == nil
+			end
+			return a.gain > b.gain
+		end
+
+		-- What it should say of an item without a slot: the best of these, the first of those that are as good
+		local function inBestSlot(item, slots, weights)
+			local best
+			for _, slot in ipairs(slots) do
+				local entry = alone(item, slot, weights)
+				if not best or ahead(entry, best) then
+					best = entry
+				end
+			end
+			return best
+		end
+
+		-- The places in the list given, in the order of the answer
+		local function places(entries)
+			local list = { }
+			for _, entry in ipairs(entries) do
+				table.insert(list, entry.index)
+			end
+			return list
+		end
+
+		-- A clock that moves on by so many milliseconds at every reading
+		local function clock(step)
+			local now = 0
+			_G.GetTime = function()
+				now = now + step
+				return now
+			end
+		end
+		local realGetTime = _G.GetTime
+		after_each(function()
+			_G.GetTime = realGetTime
+		end)
+
+		it("lists the trade site's rings best first, each in the better slot, with simulate's numbers for it alone", function()
+			local rings, slots = listedRings(), { }
+			assert.are.equals(20, #rings)
+			-- With the build's own goals the weaker ring worn, the first, always goes; for Evasion alone not always
+			for _, weights in ipairs({ false, { { stat = "Evasion", weight = 1 } } }) do
+				weights = weights or nil
+				local result, seen = compare({ items = rings, fields = FIELDS, weights = weights }), { }
+				assert.is_nil(result.skipped)
+				for position, entry in ipairs(result.items) do
+					local expected = inBestSlot(rings[entry.index], { "Ring 1", "Ring 2" }, weights)
+					expected.index = entry.index
+					assert.are.same(expected, entry)
+					assert.is_false(position > 1 and ahead(entry, result.items[position - 1]))
+					slots[entry.slot], seen[entry.index] = true, true
+				end
+				assert.are.same({ 20, 20 }, { #result.items, #seen })
+				local _, now = alone(rings[1], "Ring 1")
+				assert.are.same(now, result.current)
+				assert.is_truthy(result.note:find("gain adds up each goal's change in percent times its weight", 1, true))
+			end
+			assert.are.same({ ["Ring 1"] = true, ["Ring 2"] = true }, slots)
+		end)
+
+		it("takes a slot for all items and for one, and every item 'equip' takes", function()
+			local spare = equip(RING)
+			local items = {
+				listedRings()[1],
+				{ item = spare.id, slot = "Ring 2" },
+				{ unique = "Blackheart" },
+				{ rare = "Mana Ring, Lazuli Ring" },
+				ring("By Hand", "+80 to maximum Life"),
+			}
+			local result = compare({ items = items, slot = "Ring 1", fields = FIELDS })
+			assert.are.equals(#items, #result.items)
+			for _, entry in ipairs(result.items) do
+				local expected = alone(items[entry.index], items[entry.index].slot or "Ring 1")
+				expected.index = entry.index
+				assert.are.same(expected, entry)
+			end
+		end)
+
+		it("ranks by the weights given, else by the build's saved ones, else by damage and Effective Hit Pool", function()
+			local life, mana = ring("Life Loop", "+100 to maximum Life"), ring("Mana Loop", "+150 to maximum Mana")
+			local function ranked(weights)
+				local result = compare({ items = { life, mana }, slot = "Ring 1", weights = weights })
+				return places(result.items), result.goals
+			end
+			local order, goals = ranked({ { stat = "Life", weight = 1 } })
+			assert.are.same({ 1, 2 }, order)
+			assert.are.same({ { stat = "Life", label = "Life", weight = 1, value = build.calcsTab.mainOutput.Life } }, goals)
+			assert.are.same({ 2, 1 }, (ranked({ { stat = "Mana", weight = 1 } })))
+			build.itemsTab.tradeQuery.statSortSelectionList = { { label = "Mana", stat = "Mana", weightMult = 0.7 } }
+			order, goals = ranked()
+			assert.are.same({ 2, 1 }, order)
+			assert.are.equals(0.7, goals[1].weight)
+			build.itemsTab.tradeQuery.statSortSelectionList = nil
+			order, goals = ranked()
+			assert.are.same({ "CombinedDPS", "TotalEHP" }, { goals[1].stat, goals[2].stat })
+		end)
+
+		it("leaves out what it cannot read or put anywhere, saying why, and compares the others", function()
+			local rings = listedRings()
+			local unreadable = { text = "A ring the user describes" }
+			local quiver = { text = "Rarity: RARE\nTest Flight\nBroadhead Quiver\nImplicits: 0\n+30 to maximum Life" }
+			local result = compare({ items = { rings[1], unreadable, rings[2], quiver, { text = RING, slot = "Helmet" } } })
+			assert.are.equals(2, #result.items)
+			assert.are.same({ 2, 4, 5 }, places(result.skipped))
+			local reasons = { "Path of Building does not recognise this item's base type.", "'Test Flight, Broadhead Quiver' goes in no slot",
+				"'Gale Loop, Ruby Ring' does not go in Helmet. It goes in: Ring 1, Ring 2." }
+			for position, reason in ipairs(reasons) do
+				assert.are.equals(1, (result.skipped[position].why:find(reason, 1, true)), result.skipped[position].why)
+			end
+			local none, message = compared({ items = { unreadable, quiver } })
+			assert.is_nil(none)
+			for position, reason in ipairs({ "1: " .. reasons[1], "2: " .. reasons[2] }) do
+				assert.is_truthy(message:find(reason, 1, true), message)
+			end
+		end)
+
+		it("puts what the game would not allow last, whatever it gains, and says why", function()
+			local items = {
+				ring("Too Many", "+100 to maximum Life", "+40% to Fire Resistance", "+40% to Cold Resistance", "+40% to Lightning Resistance", "+30 to Strength"),
+				ring("Too Early", "+190 to maximum Life"),
+				ring("Just Right", "+10 to maximum Life"),
+			}
+			items[2].text = items[2].text:gsub("Item Level", "LevelReq: 95\nItem Level")
+			local result = compare({ items = items, slot = "Ring 1", weights = { { stat = "Life", weight = 1 } } })
+			assert.are.same({ 3, 1, 2 }, places(result.items))
+			local right, many, early = unpack(result.items)
+			assert.is_nil(right.blocked)
+			assert.is_true(many.gain > early.gain and early.gain > right.gain)
+			assert.are.same({ "Too Early, Ruby Ring in Ring 1 needs character level 95; the character is level 93." }, early.blocked)
+			assert.are.equals(1, (many.blocked[1]:find("Too Many, Ruby Ring: 4 suffixes, at most 3: ", 1, true)))
+		end)
+
+		it("tries a jewel in every allocated socket", function()
+			local calculator, tried = build.calcsTab.GetMiscCalculator, { }
+			build.calcsTab.GetMiscCalculator = function(...)
+				local calcFunc, base = calculator(...)
+				return function(override, ...)
+					table.insert(tried, override.repSlotName)
+					return calcFunc(override, ...)
+				end, base
+			end
+			local jewel = { text = "Rarity: RARE\nTest Eye\nSapphire\nImplicits: 0\n15% increased Cold Damage" }
+			local result = compare({ items = { jewel }, fields = FIELDS })
+			build.calcsTab.GetMiscCalculator = nil
+			local sockets = { "Jewel 7960", "Jewel 21984", "Jewel 26196", "Jewel 32763", "Jewel 61419", "Jewel 61834" }
+			assert.are.same(sockets, tried)
+			local expected = inBestSlot(jewel, sockets)
+			expected.index = 1
+			assert.are.same(expected, result.items[1])
+			assert.are_not.equals(sockets[1], expected.slot)
+		end)
+
+		it("takes a slot the game allows an item in before one where it gains more", function()
+			-- Ring 1 holds the Strength the build needs: another ring there gains more life and leaves a requirement unmet
+			equip(ring("Strong Loop", "+10 to Strength").text, "Ring 1")
+			equip(ring("Long Loop", "900% increased maximum Life", "-58 to Strength").text, "Ring 2")
+			local longer, weights = ring("Longer Loop", "1000% increased maximum Life"), { { stat = "Life", weight = 1 } }
+			local entry = compare({ items = { longer }, weights = weights }).items[1]
+			assert.are.equals("Ring 2", entry.slot)
+			assert.is_nil(entry.blocked)
+			local instead = alone(longer, "Ring 1", weights)
+			assert.is_true(instead.gain > entry.gain)
+			assert.is_true(anyLine(instead.blocked, "Strength requirement"))
+		end)
+
+		it("measures an item the build wears where it is, not worn twice", function()
+			-- A good ring beside a weak one: a second copy of it in the other slot would gain
+			equip(ring("Good Loop", "+100 to maximum Life").text, "Ring 1")
+			equip(ring("Poor Loop", "+1 to maximum Life").text, "Ring 2")
+			local worn = build.itemsTab.items[build.itemsTab.slots["Ring 1"].selItemId]
+			local weights = { { stat = "Life", weight = 1 } }
+			assert.is_true(alone({ item = worn.id }, "Ring 2", weights).gain > 0)
+			local entry = compare({ items = { { item = worn.id }, ring("Weak Loop", "+10 to maximum Life") }, weights = weights }).items[2]
+			assert.are.same({ index = 1, slot = "Ring 1", id = worn.id, name = worn.name, gain = 0, stats = { Life = 0 },
+				statChanges = { }, notes = { "'" .. worn.name .. "' is already in Ring 1, so equipping it changes nothing." } }, entry)
+		end)
+
+		it("tries no slot of a weapon set Path of Building does not calculate with", function()
+			-- The main skill in Weapon Set I only, the window showing Weapon Set II
+			local group = build.skillsTab.socketGroupList[build.mainSocketGroup]
+			group.set1, group.set2 = true, false
+			build.itemsTab.activeItemSet.weaponSet = 2
+			frame()
+			assert.are.equals(1, build.calcsTab.mainEnv.weaponSet)
+			local none, message = compared({ items = { { text = "New Item\nCrude Bow" } } })
+			assert.is_nil(none)
+			assert.is_truthy(message:find("Path of Building calculates with weapon set 1", 1, true), message)
+		end)
+
+		it("refuses a slot the build does not have, and names the fields nothing has", function()
+			local none, message = compared({ items = listedRings(), slot = "Rign 1" })
+			assert.is_nil(none)
+			assert.are.equals(1, (message:find("slot: no slot is 'Rign 1'.", 1, true)), message)
+			assert.are.same({ "NoSuchField" }, compare({ items = { listedRings()[1] }, fields = { "Life", "NoSuchField" } }).missing)
+		end)
+
+		it("works a little every frame, says the same as at once, and leaves the build as it was", function()
+			-- A limited rune: a second one is a warning of the open build when a trial leaves it there
+			local function runed(name, base)
+				return "Rarity: RARE\n" .. name .. "\n" .. base .. "\nSockets: S\nRune: Astrid's Creativity\nImplicits: 0\n+10 to maximum Life"
+			end
+			equip(runed("Test Helm", "Rusted Greathelm"), "Helmet")
+			markSaved()
+			local rings = listedRings()
+			local args = { items = { rings[1], rings[2], { text = runed("Test Plate", "Rusted Cuirass"), copyAugments = false } }, fields = FIELDS }
+			local function trace()
+				local tab = build.itemsTab
+				return { build:SaveDB("code"), build.outputRevision, #tab.undo, #tab.redo, tab.modFlag, build.modFlag, build.buildFlag or false,
+					copyTable(build.calcsTab.mainEnv.itemWarnings), tostring(tab.displayItem) }
+			end
+			local before = trace()
+			clock(0)
+			local atOnce, _, frames = compared(args)
+			assert.are.equals(1, frames)
+			assert.are.same({ "2 of the limited rune Astrid's Creativity are socketed; at most 1." }, atOnce.items[3].blocked)
+			clock(60)
+			local slowly, _, many = compared(args)
+			assert.are.equals(6, many)
+			assert.are.same(atOnce, slowly)
+			assert.are.same(before, trace())
+		end)
+
+		it("stops when the build changes", function()
+			clock(60)
+			local none, message, frames = compared({ items = listedRings() }, function(count)
+				if count == 3 then
+					build.buildFlag = true
+				end
+			end)
+			assert.is_nil(none)
+			assert.are.equals(3, frames)
+			assert.are.equals("The build changed while the items were compared; run it again.", message)
 		end)
 	end)
 
