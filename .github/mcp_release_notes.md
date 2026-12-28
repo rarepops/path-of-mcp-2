@@ -8,13 +8,13 @@ Path of MCP 2 is a fork of [Path of Building 2](https://github.com/PathOfBuildin
 
 It runs on Windows. The installer is not signed, so Windows may say that it does not know it: click **More info**, then **Run anyway**. The MCP server is off until you turn it on; [the guide](https://github.com/rarepops/path-of-mcp-2/blob/path-of-mcp/docs/mcp.md#turning-it-on) shows how. Both copies update themselves from this repository.
 
-## What's new in 0.28.1-mcp.4
+## What's new in 0.28.1-mcp.5
 
-* Find the best set of supports for a skill, using only what your character can carry
-* Compare up to 20 items at once on your build, such as ones pasted from the trade site
-* Get trade searches as a link that you open yourself: the tools no longer search the trade site or price items, to keep to the game's terms of use
+* ChatGPT connects with one address: click "Copy for ChatGPT" in the Local MCP server dialog and paste it in ChatGPT's settings (open Path of Building before you begin a chat)
+* The AI spends less of a chat on reading about the tools: in Codex less than half of before
+* On Linux, "Copy for Claude Code" copies a path that works there
 
-**If you already use Path of MCP 2:** it updates itself; start a new chat in your AI app to see the new tools. Coming from 0.28.1-mcp.1, also renew your AI client's connection once, so that the client stays connected and can start Path of Building. In the Claude desktop app, install the new `Path-of-MCP-2.mcpb` as you did the first time. In Claude Code, run `claude mcp remove path-of-building-poe2`, then use **Copy for Claude Code** in the **Local MCP server** dialog; it needs Node.js 18 or later.
+**If you already use Path of MCP 2:** it updates itself, and your AI app stays connected; start a new chat in it afterwards. Coming from 0.28.1-mcp.1, also renew your AI client's connection once, so that the client stays connected and can start Path of Building. In the Claude desktop app, install the new `Path-of-MCP-2.mcpb` as you did the first time. In Claude Code, run `claude mcp remove path-of-building-poe2`, then use **Copy for Claude Code** in the **Local MCP server** dialog; it needs Node.js 18 or later.
 
 ## Credits
 
