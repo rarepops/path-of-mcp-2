@@ -524,9 +524,12 @@ them does not mark the build unsaved, so `compare_set` works with a dialog open.
 `import_character` works through the Import/Export tab's character import: the character is picked in its League and
 character lists, the tab's check boxes apply, and the tree, items and skills are imported as its buttons do (both from
 one download). Only the user can sign in, with **Authorize with Path of Exile** on that tab; the tool never shows the
-login and refuses when Path of Building is not signed in. As in the window, importing the tree also sets the level, the
-resistance penalty and the broken boss faces in the Configuration (quest rewards are passives on the tree); the result lists them, with the items Path of Building
-could not import and the mod lines it does not understand. Characters of other accounts are imported as build links.
+login and refuses when Path of Building is not signed in. This fork is not registered with Grinding Gear Games and signs
+in with Path of Building's registration, so the page that asks for permission may show that name; it may also warn that
+the request cannot be verified, as it does for every program that runs on a desktop. As in the window, importing the
+tree also sets the level, the resistance penalty and the broken boss faces in the Configuration (quest rewards are
+passives on the tree); the result lists them, with the items Path of Building could not import and the mod lines it does
+not understand. Characters of other accounts are imported as build links.
 
 The Party tools work through the Party tab's own controls (the Import button with the destination list and Append box,
 Clear, Disable Party Effects, Rebuild All, the text boxes) and the Import/Export tab's *Export Support* check box, so
