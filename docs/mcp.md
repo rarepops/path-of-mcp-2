@@ -177,6 +177,7 @@ The tools of Path of Building's server. The connector adds one of its own, `app_
 | `skills_get` | Skill groups and their gems in the active skill set, as the Skills tab shows them (weapon sets, groups Path of Building adds itself, why a gem does nothing), the skill sets, the main skill as the side bar shows it, and the limits Path of Building only warns about; one group's tooltip text on request; how many more supports of each attribute the character can take |
 | `skills_set` | Add, edit (label, enabled, Full DPS, weapon sets, position) and delete skill groups; add, edit and delete their gems; pick the main skill as the side bar does; switch, create, copy, rename and delete skill sets; set, group and gem changes are all checked before any is made; what the game would not allow afterwards is said (`blocked`, `alreadyBlocked`) |
 | `skills_rank_supports` | The gems that would most improve a skill group, as the gem selector's Sort by DPS works them out, by any of its stats; spread over frames so the window keeps responding; each with its attribute, and why it cannot be added (`blocked`), those that can first; a skill with 5 supports needs the one to replace |
+| `skills_best_supports` | The best set of supports for a skill, by one stat, among those the character can use: what each adds, what goes, what the skill then costs and the changes as `simulate` and `skills_set` take them; it changes nothing; spread over frames so the window keeps responding |
 | `skills_minions` | The spectre and beast libraries (*Manage Spectres...* / *Manage Beasts...*): list the build's spectres and beasts; search the monsters a library offers with its filters (search text in names or skills, monster types, Show All, sort) and what it shows per monster (its tooltip and the stats panel at a gem level); add and remove monsters as the dialog's buttons and Save do |
 | `config_get` | Configuration options that differ from their default, a search, or every option; whether the window shows each one for this build; configuration sets and custom modifier groups |
 | `config_set` | Change Configuration options, by var or label, or put them back to their default; wrong values are rejected one by one, with the reason. Switch, create, copy, rename and delete configuration sets. Add, edit, enable or disable, rename and delete custom modifier groups, with the lines Path of Building does not recognise |
@@ -304,6 +305,17 @@ changes made by hand; the main skill, as in the side bar, has no undo.
   build as it was. A candidate the game would not allow says why (`blocked`): no room for its attribute, Spirit or a
   level the character lacks, a support of its category in the skill already, or a lineage support in use as often as it
   may be. Those come last. A skill with 5 supports is ranked only with `gem`, the support to replace.
+
+`skills_best_supports` finds the set of supports that gives the most of one stat for a skill, measured by the skill's
+own numbers, also when it is not the main skill. It looks at every support on the bare skill and keeps what helps, the
+best of each category; builds a set from those and changes it place by place; then looks again beside the set found,
+since some supports pay only beside another (Escalating Poison beside Poison III). It also starts from the supports the
+skill has, so the answer is never worse than they are, and one of them stays where new ones would add less than 1%
+(`instead` names the new one). It keeps to what the game allows (attributes, level, categories, lineage supports in use,
+Spirit) and to a cost the skill can pay, and takes lineage supports only when asked. It does not know how many support
+sockets a gem has (`count` says), Path of Building counts conditions and prices in a support's text as met (Concoct's
+flask charges), and it weighs `stat` only, not what else a support is good for. Measured on 25 skills of two builds: 0.2
+to 4 s of calculation, 26 s by Full DPS with three skills counted.
 
 `skills_minions` opens the spectre or beast library as the *Manage Spectres...* and *Manage Beasts...* buttons do, works its
 controls (search box and mode, monster type check boxes, Show All, sort dropdown, Gem Level box, Add, Remove, Save) and
@@ -569,7 +581,7 @@ tooltips show, and nothing in the build or the window changes.
 - As the tooltips do, it keeps the character level as it is, even when the level is automatic (the result says so). It
   calculates with the measured skill's weapon set, so an item in the other set changes nothing (the result says so too).
 - Measured on real builds: at most 0.09 s and about 1 KB, with gems or `mainSkill` 0.1 s, at most 0.5 s, so it answers at
-  once. To find the best support, `skills_rank_supports` ranks them all.
+  once. For the best supports of a skill, use `skills_best_supports`; `skills_rank_supports` ranks single gems.
 
 `calcs_breakdown` reads the Calcs tab as it draws it: the cells' values, and a cell's breakdown through the tab's own
 breakdown pane, run on a stand-in so the user's pinned breakdown stays as it is.

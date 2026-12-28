@@ -13,7 +13,10 @@ local t_remove = table.remove
 local t_sort = table.sort
 local t_concat = table.concat
 local m_min = math.min
+local m_max = math.max
+local m_abs = math.abs
 local m_floor = math.floor
+local m_huge = math.huge
 local s_format = string.format
 
 -- What the window calls a skill set without a title.
@@ -344,8 +347,9 @@ T.Tool {
 
 -- The gems the gem selector offers (it leaves out skills only items or passives grant, gems above
 -- the character's level when gem levels follow it, and support types the Skills tab hides).
-local function offeredGem(tab, gemData)
-	local selector = new("GemSelectControl"):GemSelectControl(nil, { 0, 0, 0, 0 }, tab, 1, function() end)
+-- selector: one of this tab's to ask, when there are many gems to ask about.
+local function offeredGem(tab, gemData, selector)
+	selector = selector or new("GemSelectControl"):GemSelectControl(nil, { 0, 0, 0, 0 }, tab, 1, function() end)
 	return selector.gems["Default:" .. gemData.id] ~= nil and selector:FilterSupport(gemData.id, gemData)
 end
 
@@ -1179,13 +1183,27 @@ local function rankStat(tab, ref)
 	return list[T.FindEntry(entries, ref, "stat", "position", "stat: ")]
 end
 
--- The gem slot a client names in a group: by position or name.
-local function findGem(group, ref)
+-- The gem slot a client names in a group: by position or name. prefix: put before a failure message.
+local function findGem(group, ref, prefix)
 	local entries = { }
 	for index, gem in ipairs(group.gemList) do
 		t_insert(entries, { key = index, label = gem.nameSpec })
 	end
-	return T.FindEntry(entries, ref, "gem", "position", "gem: ")
+	return T.FindEntry(entries, ref, "gem", "position", prefix or "gem: ")
+end
+
+-- The group a tool works on: the one asked for, or the main skill's.
+local function groupAsked(build, ref)
+	local tab = build.skillsTab
+	if not tab.socketGroupList[1] then
+		T.Fail("The active skill set has no skill groups; add one with skills_set first.")
+	end
+	local groupIndex = ref ~= nil and findGroup(tab, ref) or build.mainSocketGroup
+	local group = tab.socketGroupList[groupIndex]
+	if not group then
+		T.Fail("The main skill points at no group; give 'group' (skills_get lists them).")
+	end
+	return groupIndex, group
 end
 
 -- The gem selector's search box takes only these characters.
@@ -1195,6 +1213,8 @@ local SEARCH_CHARACTERS = "[^ %a':%-]"
 -- page of 25 is at most 2.8 KB. In the window the calculation is spread over frames, 50 ms at a time,
 -- so it takes longer; the time limit leaves room for that.
 local RANK_TIMEOUT_SECONDS = 120
+
+local MINION_NOTE = "The build has a minion: as the gem selector does, the values are the minion's Combined DPS."
 
 T.Tool {
 	name = "skills_rank_supports",
@@ -1212,7 +1232,8 @@ T.Tool {
 		.. "0.3 to 2 seconds of calculation for 100 to 300 candidates, longer in the window. If the build changes meanwhile (in "
 		.. "the window or through this server), the ranking stops and says to run it again. The build is left as it was. The "
 		.. "result: the group, the gem replaced, the stat and its current value, 'room' (supports that still fit, by attribute), "
-		.. "and the candidates with the value each would give, the change, and why the game would not allow one ('blocked'), in pages.",
+		.. "and the candidates with the value each would give, the change, and why the game would not allow one ('blocked'), in pages. "
+		.. "For the best set of supports of a skill use skills_best_supports.",
 	readOnly = true,
 	idempotent = true,
 	input = {
@@ -1227,14 +1248,7 @@ T.Tool {
 		local build = T.Build()
 		build:ProcessBuildFlag()
 		local tab = build.skillsTab
-		if not tab.socketGroupList[1] then
-			T.Fail("The active skill set has no skill groups; add one with skills_set first.")
-		end
-		local groupIndex = args.group ~= nil and findGroup(tab, args.group) or build.mainSocketGroup
-		local group = tab.socketGroupList[groupIndex]
-		if not group then
-			T.Fail("The main skill points at no group; give 'group' (skills_get lists them).")
-		end
+		local groupIndex, group = groupAsked(build, args.group)
 		local slot, replaces = #group.gemList + 1
 		if args.gem ~= nil then
 			slot = findGem(group, args.gem)
@@ -1244,7 +1258,7 @@ T.Tool {
 			replaces = group.gemList[slot].nameSpec
 		end
 		local replaced = args.gem ~= nil and group.gemList[slot] or nil
-		local blockedOf, room, supports = T.SupportRules(build, group, replaced)
+		local blockedOf, room, supports = T.SupportRules(build, group, replaced and { replaced })
 		if not replaced and #supports >= 5 then
 			T.Fail("%s has %d support gems (%s), and a skill takes at most 5. Give 'gem', the one to replace.",
 				group.displayLabel, #supports, t_concat(supports, ", "))
@@ -1359,7 +1373,7 @@ T.Tool {
 							.. "rank for its own damage.", stat.type == "FullDPS" and " nor counted in Full DPS" or ""))
 					end
 					if stat.type ~= "FullDPS" and build.calcsTab.mainOutput.Minion ~= nil then
-						t_insert(notes, "The build has a minion: as the gem selector does, the values are the minion's Combined DPS.")
+						t_insert(notes, MINION_NOTE)
 					end
 					return {
 						group = groupIndex,
@@ -1991,3 +2005,608 @@ function T.SimulateSkills(build, request)
 	end
 	return { build = standIn, calcFunc = calcFunc, base = base, simulated = simulated, notes = notes }
 end
+
+------------------------------------------------------------------------------
+-- The best set of supports (skills_best_supports)
+------------------------------------------------------------------------------
+
+-- The search runs a frame's worth at a time, as the tree planner does.
+local SUPPORTS_FRAME_MS = 50
+-- New gems are worth getting only for more than this share of what the set gives; for less, the supports the skill has stay.
+local WORTH_A_GEM = 0.01
+
+-- What a skill can cost and what pays it, as the calculation's cost warnings pair them (Calcs.lua buildOutput).
+local COST_POOLS = { { "Mana", "ManaUnreserved" }, { "Life", "LifeUnreserved" }, { "ES", "EnergyShield" }, { "Rage", "Rage" },
+	{ "Ward", "Ward" } }
+
+-- The resources a skill can cost: the name in the output fields (CalcOffence), and in the result.
+local COST_NAMES = { { "Mana", "mana" }, { "Life", "life" }, { "ES", "energyShield" }, { "Rage", "rage" }, { "Ward", "ward" },
+	{ "Soul", "soul" }, { "ManaPercent", "manaPercent" }, { "LifePercent", "lifePercent" }, { "ESPercent", "energyShieldPercent" },
+	{ "WardPercent", "wardPercent" } }
+
+-- What a calculation's skill costs, of the resources it has a cost of.
+local function skillCost(output)
+	local cost = { }
+	for _, resource in ipairs(COST_NAMES) do
+		for _, per in ipairs({ "", "PerSecond" }) do
+			if output[resource[1] .. per .. "HasCost"] then
+				cost[resource[2] .. per] = round(output[resource[1] .. per .. "Cost"] or 0, 1)
+			end
+		end
+	end
+	return T.Object(cost)
+end
+
+-- How much more 'after' is than 'before', in percent to one decimal; nil when there is nothing to compare with.
+local function percentMore(after, before)
+	if before ~= 0 then
+		return round(100 * (after / before - 1), 1)
+	end
+end
+
+-- Whether a gem grants a skill of its own, which the group's list of skills then holds.
+local function bringsSkill(gemData)
+	for _, effect in ipairs(gemData.grantedEffectList) do
+		if not effect.support then
+			return true
+		end
+	end
+	return false
+end
+
+-- The set of supports that gives the most of the stat asked for, among those the character can use, sought on a stand-in
+-- for the build (T.SimulateSkills). Call it inside T.Apart; it calls breathe() between calculations, which may yield.
+local function bestSupports(build, groupIndex, options, breathe)
+	local real = build.skillsTab.socketGroupList[groupIndex]
+	local plan = T.SimulateSkills(build, { mainSkill = { group = groupIndex } })
+	local standIn, calcFunc, stat = plan.build, plan.calcFunc, options.stat
+	local tab = standIn.skillsTab
+	local group = tab.socketGroupList[standIn.mainSocketGroup]
+	-- The group's skills and the one measured, from an environment of the stand-in: a group that is switched off has none
+	-- left in its displaySkillList, as the cost pass rebuilds the other skills with this group not the main one
+	local env = standIn.calcsTab.calcs.initEnv(standIn, "CALCULATOR")
+	local skills = { }
+	for _, skill in ipairs(env.player.activeSkillList) do
+		if skill.socketGroup == group then
+			t_insert(skills, skill)
+		end
+	end
+	local workable = false
+	for _, skill in ipairs(skills) do
+		workable = workable or not skill.activeEffect.grantedEffect.cannotBeSupported
+	end
+	if not workable then
+		T.Fail("Skill group %d has no skill that supports can work on.", groupIndex)
+	end
+
+	-- The supports the skill has, with their places, and its other gems
+	local own, rest, realOwn = { }, { }, { }
+	for place, gem in ipairs(group.gemList) do
+		local effect = gem.enabled and gem.gemData and gem.gemData.grantedEffect
+		if effect and effect.support then
+			t_insert(own, { gem = gem, effect = effect, name = gem.nameSpec, place = place, own = true })
+			t_insert(realOwn, real.gemList[place])
+		else
+			t_insert(rest, gem)
+		end
+	end
+	local blockedOf, room = T.SupportRules(build, real, realOwn)
+
+	-- The trials put the other gems first and the supports after them, so that the skill measured keeps its number among
+	-- the group's skills. A support that brings it stays, first of the supports.
+	local measured = env.player.mainSkill
+	local source, order = measured.activeEffect.srcInstance, { }
+	for _, skill in ipairs(skills) do
+		if isValueInArray(rest, skill.activeEffect.srcInstance) then
+			t_insert(order, skill)
+		end
+	end
+	for _, skill in ipairs(skills) do
+		if skill.activeEffect.srcInstance == source and not isValueInArray(rest, source) then
+			t_insert(order, skill)
+		end
+	end
+	group.mainActiveSkill = isValueInArray(order, measured)
+
+	-- The supports that stay (the one that brings the skill, then those asked for), and those the set may have: of the
+	-- others it has, those the game allows beside the rest of the build and that are not avoided
+	local kept, usable = { }, { }
+	for _, e in ipairs(own) do
+		local reasons, attribute = blockedOf(e.gem.gemData)
+		e.attribute, e.reasons = attribute, reasons
+		local stays = e.gem == source or options.keep[e.place]
+		if e.gem == source then
+			if options.avoided(e.effect) then
+				T.Fail("%s is in both 'keep' and 'avoid' ('avoid' leaves out every tier of it).", e.name)
+			end
+			t_insert(kept, 1, e)
+		elseif stays then
+			t_insert(kept, e)
+		end
+		if stays or not (reasons or options.avoided(e.effect)) then
+			t_insert(usable, e)
+		end
+	end
+	local size = options.count or (own[1] and m_min(5, #own) or 5)
+	if #kept > size then
+		T.Fail("keep: %d supports must stay (with the one that brings the skill), more than the %d the set may have ('count').",
+			#kept, size)
+	end
+
+	-- The candidates: those the skill has, and every support the gem selector offers that can support one of the group's
+	-- skills and has no reason against it (T.SupportRules: attributes, level, a lineage support in use). Spirit and the
+	-- skill's cost are held against whole sets.
+	local selector = new("GemSelectControl"):GemSelectControl(nil, { 0, 0, 0, 0 }, build.skillsTab, 1, function() end)
+	local mine, all = { }, { }
+	for _, e in ipairs(usable) do
+		mine[e.gem.gemData] = true
+		t_insert(all, e)
+	end
+	for _, gemData in pairs(standIn.data.gems) do
+		local effect = gemData.grantedEffect
+		if not mine[gemData] and effect.support and not effect.legacy and (options.lineage or not effect.isLineage)
+			and not options.avoided(effect) then
+			local reasons, attribute = blockedOf(gemData)
+			local applies = false
+			if not reasons and offeredGem(build.skillsTab, gemData, selector) then
+				for _, skill in ipairs(skills) do
+					applies = applies or calcLib.canGrantedEffectSupportActiveSkill(effect, skill)
+				end
+			end
+			if applies then
+				t_insert(all, { effect = effect, name = gemData.name, attribute = attribute, gem = {
+					level = tab:ProcessGemLevel(gemData), quality = tab.defaultGemQuality or 0, count = 1, enabled = true,
+					enableGlobal1 = true, enableGlobal2 = true, gemId = gemData.id, nameSpec = gemData.name,
+					skillId = gemData.grantedEffectId, corrupted = tab.defaultCorruptionState, corruptLevel = tab.defaultCorruptionLevel,
+					gemData = gemData,
+					-- What the calculation counts red, green and blue supports by; only a complete calculation sets it itself
+					supportEffect = { grantedEffect = effect },
+				} })
+			end
+		end
+	end
+	-- One order, whatever order pairs gives them
+	t_sort(all, function(a, b)
+		return a.effect.id < b.effect.id
+	end)
+	for key, e in ipairs(all) do
+		e.key = key
+	end
+
+	-- One trial: the value of the stat with a set, and whether the character can pay for it
+	local useFullDPS = stat.type == "FullDPS"
+	local quick = { nodeAlloc = true, requirementsItems = true, requirementsGems = true, skipEHP = stat.type ~= "TotalEHP",
+		fullDPSOnly = useFullDPS }
+	local whole = copyTable(quick)
+	whole.fullDPSOnly = false
+	local shielded = standIn.calcsTab.mainEnv.modDB:Flag(nil, "EnergyShieldProtectsMana")
+	local function valueOf(output)
+		return useFullDPS and (output.FullDPS or 0) or output.Minion and output.Minion.CombinedDPS or output[stat.type] or 0
+	end
+	-- How much Spirit a calculation is short of, and how much of the skill's cost
+	local function shortOf(output)
+		local unpaid = 0
+		for _, cost in ipairs(COST_POOLS) do
+			if output[cost[1] .. "HasCost"] then
+				local pool = (output[cost[2]] or 0) + (cost[1] == "Mana" and shielded and output.EnergyShield or 0)
+				unpaid = unpaid + m_max(0, (output[cost[1] .. "Cost"] or 0) - pool)
+			end
+		end
+		return m_max(0, -(output.SpiritUnreserved or 0)), unpaid
+	end
+	local spiritShort, costShort = shortOf(plan.base)
+	group.gemList = rest
+	local bare = saveGroupGems(group)
+	local tried, low, high = { }, m_huge, -m_huge
+	local function trial(set)
+		local keys = { }
+		for _, e in ipairs(set) do
+			t_insert(keys, e.key)
+		end
+		t_sort(keys)
+		local key = t_concat(keys, ",")
+		if not tried[key] then
+			for _, e in ipairs(set) do
+				t_insert(group.gemList, e.gem)
+			end
+			local output = calcFunc(nil, useFullDPS, quick)
+			local value = valueOf(output)
+			if useFullDPS then
+				output = calcFunc(nil, false, whole)
+			end
+			restoreGroupGems(group, bare)
+			local spirit, unpaid = shortOf(output)
+			-- Never more short than the skill is now
+			tried[key] = { value = value, allowed = spirit <= spiritShort and unpaid <= costShort }
+			low, high = m_min(low, value), m_max(high, value)
+			breathe()
+		end
+		return tried[key]
+	end
+	local function value(set)
+		local result = trial(set)
+		return result.allowed and result.value or -m_huge
+	end
+	local function better(a, b)
+		return a > b + (b > -m_huge and m_abs(b) * 1e-9 or 0)
+	end
+
+	-- Whether a support may join a set, in place of set[place] when there is one: the number, the categories, the attributes
+	local function fits(set, e, place, most)
+		if #set - (set[place] and 1 or 0) >= (most or size) then
+			return false
+		end
+		local alike = 0
+		for index, other in ipairs(set) do
+			if index ~= place then
+				if other == e or T.SameCategory(e.effect, other.effect) then
+					return false
+				end
+				if other.attribute == e.attribute then
+					alike = alike + 1
+				end
+			end
+		end
+		return not (room and e.attribute) or alike < room[e.attribute]
+	end
+	local function with(set, e, place)
+		local list = { }
+		for index, other in ipairs(set) do
+			list[index] = other
+		end
+		list[place or #list + 1] = e
+		return list
+	end
+
+	-- The best support of the pool in each place in turn, an empty one included, until no place has a better one
+	local pool = { }
+	local function improve(set)
+		local top, place, still = value(set), #kept + 1, 0
+		while still < m_min(size, #set + 1) - #kept do
+			local pick
+			for _, e in ipairs(pool) do
+				if fits(set, e, place) then
+					local list = with(set, e, place)
+					local v = value(list)
+					if better(v, top) then
+						pick, top = list, v
+					end
+				end
+			end
+			set, still = pick or set, pick and 1 or still + 1
+			place = place < m_min(size, #set + 1) and place + 1 or #kept + 1
+		end
+		return set, top
+	end
+	-- What helps beside a set, as one more support or in place of the one of its category: the best of each category
+	-- joins the pool. Returns whether any did.
+	local function look(set)
+		local base, helps = trial(set).value, { }
+		for _, e in ipairs(all) do
+			local place
+			for index, other in ipairs(set) do
+				if T.SameCategory(e.effect, other.effect) then
+					place = index
+				end
+			end
+			if not isValueInArray(set, e) and not (place and place <= #kept) then
+				local v = trial(with(set, e, place)).value
+				if better(v, base) then
+					t_insert(helps, { e = e, v = v })
+				end
+			end
+		end
+		t_sort(helps, function(a, b)
+			return a.v > b.v or (a.v == b.v and a.e.key < b.e.key)
+		end)
+		local more, ofEach = false, { }
+		for _, help in ipairs(helps) do
+			local lesser = false
+			for _, other in ipairs(ofEach) do
+				lesser = lesser or T.SameCategory(help.e.effect, other.effect)
+			end
+			if not lesser then
+				t_insert(ofEach, help.e)
+				if not isValueInArray(pool, help.e) then
+					t_insert(pool, help.e)
+					more = true
+				end
+			end
+		end
+		return more
+	end
+
+	-- From the bare skill: what helps there, then a set built up from that. Some supports only pay beside another one, so
+	-- look again beside the set found, while that brings a better one.
+	look(kept)
+	local best, top = improve(kept)
+	while look(best) do
+		local was = top
+		for _, from in ipairs({ best, kept }) do
+			local set, v = improve(from)
+			if better(v, top) then
+				best, top = set, v
+			end
+		end
+		if not better(top, was) then
+			break
+		end
+	end
+	-- And from the supports it has, so that what is found is never worse than they are
+	local start = { }
+	for _, e in ipairs(kept) do
+		t_insert(start, e)
+	end
+	for _, e in ipairs(usable) do
+		if not isValueInArray(start, e) and fits(start, e) then
+			t_insert(start, e)
+		end
+	end
+	local fromOwn, ownTop = improve(start)
+	if better(ownTop, top) then
+		best, top = fromOwn, ownTop
+	end
+	-- Nobody needs a new gem for next to nothing: a support it has goes back in the place of a new one, the cheapest
+	-- swap first, while all of them together cost no more than WORTH_A_GEM
+	local enough = top - m_abs(top) * WORTH_A_GEM
+	local swap
+	repeat
+		swap = nil
+		local swapTop
+		for place = #kept + 1, #best do
+			for _, e in ipairs(best[place].own and { } or usable) do
+				if fits(best, e, place) then
+					local v = value(with(best, e, place))
+					if v >= enough and (not swap or v > swapTop) then
+						swap, swapTop = with(best, e, place), v
+					end
+				end
+			end
+		end
+		best, top = swap or best, swapTop or top
+	until not swap
+	-- A support it has that does no harm stays while there is a place for it
+	for _, e in ipairs(usable) do
+		if fits(best, e) and not better(top, value(with(best, e))) then
+			best = with(best, e)
+			top = value(best)
+		end
+	end
+
+	local now = valueOf(plan.base)
+	-- Nothing to choose by: no trial gave another value (and no support it has is to be left out)
+	if not better(high, low) and #usable == #own then
+		local supports = { }
+		for _, e in ipairs(own) do
+			t_insert(supports, { name = e.name, attribute = e.attribute, text = e.effect.description })
+		end
+		local note = s_format("No support changes %s for this skill, so there is nothing to choose by.", stat.label)
+		if useFullDPS and not (real.enabled and real.includeInFullDPS) then
+			note = "Full DPS does not count this group, so there is nothing to choose by; count it (skills_set "
+				.. "includeInFullDPS) or aim at another stat."
+		end
+		return { group = groupIndex, groupLabel = real.displayLabel, stat = { label = stat.label, field = stat.type, current = now },
+			supports = T.Array(supports), cost = { current = skillCost(plan.base) }, note = note }
+	end
+	if top == -m_huge then
+		T.Fail("No set of supports the search could make keeps the skill within its cost and Spirit.")
+	end
+
+	-- What each support adds, and the best one to take in its place; what one more would add
+	local supports = { }
+	for place, e in ipairs(best) do
+		local part = { name = e.name, new = not e.own or nil, attribute = e.attribute, text = e.effect.description }
+		-- The one that brings the skill is what there is to measure
+		if e.gem ~= source then
+			local without = { }
+			for index, other in ipairs(best) do
+				if index ~= place then
+					t_insert(without, other)
+				end
+			end
+			part.percent = percentMore(top, trial(without).value)
+		end
+		if place > #kept then
+			local instead, insteadValue
+			for _, other in ipairs(all) do
+				if other ~= e and (isValueInArray(pool, other) or T.SameCategory(other.effect, e.effect)) and fits(best, other, place) then
+					local v = value(with(best, other, place))
+					if better(v, insteadValue or -m_huge) then
+						instead, insteadValue = other, v
+					end
+				end
+			end
+			part.instead = instead and { name = instead.name, percent = percentMore(insteadValue, top) } or nil
+		end
+		t_insert(supports, part)
+	end
+	local oneMore
+	if #best == size and size < 5 then
+		local more, moreValue
+		for _, e in ipairs(all) do
+			if fits(best, e, nil, size + 1) then
+				local v = value(with(best, e))
+				if better(v, moreValue or top) then
+					more, moreValue = e, v
+				end
+			end
+		end
+		oneMore = more and { name = more.name, percent = percentMore(moreValue, top) } or nil
+	end
+
+	-- The changes, as skills_set takes them: a new support goes into the place of one that goes, the others are added.
+	-- One that brings a skill of its own is added at the end, so the skill measured keeps its number among the skills.
+	local changes, gone, removed = { }, { }, { }
+	for _, e in ipairs(own) do
+		if not isValueInArray(best, e) then
+			t_insert(gone, e)
+			t_insert(removed, { name = e.name, text = e.effect.description })
+		end
+	end
+	local nextGone = 1
+	for _, e in ipairs(best) do
+		if not e.own then
+			if gone[nextGone] and not bringsSkill(e.gem.gemData) then
+				t_insert(changes, { action = "edit_gem", group = groupIndex, gem = gone[nextGone].place, name = e.name })
+				nextGone = nextGone + 1
+			else
+				t_insert(changes, { action = "add_gem", group = groupIndex, name = e.name })
+			end
+		end
+	end
+	for index = #gone, nextGone, -1 do
+		t_insert(changes, { action = "delete_gem", group = groupIndex, gem = gone[index].place })
+	end
+
+	-- The result calculated once in full, as simulate would, and held against the rules
+	local after, blocked, already = plan.base, { }, { }
+	if changes[1] then
+		breathe()
+		local made = T.SimulateSkills(build, { groups = changes, mainSkill = { group = groupIndex } })
+		after = made.calcFunc()
+		blocked, already = T.NewProblems(T.BuildProblems(build), T.Problems({
+			build = made.build,
+			output = after,
+			spec = build.spec,
+			warnings = made.build.calcsTab.mainEnv.itemWarnings,
+			itemIn = function(slot)
+				return build.itemsTab.items[slot.selItemId]
+			end,
+		}))
+	end
+
+	local notes = { }
+	if not changes[1] then
+		t_insert(notes, "The supports it has are the best found.")
+	end
+	-- One that goes because the game does not allow it, not for being weaker
+	for _, e in ipairs(gone) do
+		if e.reasons then
+			t_insert(notes, s_format("%s goes: %s", e.name, t_concat(e.reasons, " ")))
+		end
+	end
+	local extra = #best - #own
+	if extra > 0 then
+		t_insert(notes, s_format("The set needs %d more support socket%s than the skill uses now; check that the gem has %s.",
+			extra, extra > 1 and "s" or "", extra > 1 and "them" or "it"))
+	end
+	if not useFullDPS and plan.base.Minion then
+		t_insert(notes, MINION_NOTE)
+	end
+	local bestValue = valueOf(after)
+	return {
+		group = groupIndex,
+		groupLabel = real.displayLabel,
+		stat = { label = stat.label, field = stat.type, current = now, best = bestValue, percent = percentMore(bestValue, now) },
+		supports = T.Array(supports),
+		remove = removed[1] and T.Array(removed) or nil,
+		cost = { current = skillCost(plan.base), best = skillCost(after) },
+		oneMore = oneMore,
+		groups = changes[1] and T.Array(changes) or nil,
+		blocked = blocked[1] and T.Array(blocked) or nil,
+		alreadyBlocked = already[1] and T.Array(already) or nil,
+		note = notes[1] and t_concat(notes, " ") or nil,
+	}
+end
+
+T.Tool {
+	name = "skills_best_supports",
+	title = "Find the best set of supports",
+	description = "Finds the best set of supports for one skill: which supports together give the most of one stat, among "
+		.. "those the character can use. Every support needs 5 of its attribute, added up over the whole character; it also "
+		.. "keeps to levels, Spirit, what the skill may cost, one support of a category and the limit on lineage supports. By "
+		.. "default the set has as many supports as the skill has now (5 if it has none), as Path of Building does not know how "
+		.. "many support sockets a gem has. A support the skill has stays where new ones would add less than 1%. The skill is "
+		.. "measured by its own numbers, also when it is not the main skill. The "
+		.. "result: the set, with what each support adds, the game's text for it and the best one to take in its place; what "
+		.. "goes; what the skill costs now and with the set; and 'groups', ready for simulate and skills_set. It weighs only "
+		.. "'stat': tell the user what the cost becomes, and any condition or price in a support's text, which Path of Building "
+		.. "may count as always met (Concoct's flask charges, for one). It takes a few seconds, by Full DPS up to half a minute, "
+		.. "a little every frame, so the window keeps responding, and stops if the build changes. Nothing changes until "
+		.. "skills_set gets 'groups'.",
+	readOnly = true,
+	idempotent = true,
+	input = {
+		group = { type = { "integer", "string" }, description = "The skill group, by position or label (default: the main skill's group)." },
+		count = { type = "integer", minimum = 1, maximum = 5, description = "How many supports the set may have (default: as many as the skill has, 5 for none). Ask the user how many support sockets the gem has." },
+		keep = { type = "array", maxItems = 5, items = { type = { "integer", "string" } }, description = "Supports of the skill that must stay." },
+		avoid = { type = "array", maxItems = 50, items = { type = "string", maxLength = 100 }, description = "Supports the set must not have; every tier of them is left out." },
+		lineage = { type = "boolean", description = "Whether it may take lineage supports, which are rare (default false; those the skill has it always may)." },
+		stat = { type = "string", maxLength = 50, description = "What to rank by: a 'Sort gems by DPS' choice, as the Skills tab shows it." },
+	},
+	run = function(args)
+		local build = T.Build()
+		build:ProcessBuildFlag()
+		local tab = build.skillsTab
+		local groupIndex, group = groupAsked(build, args.group)
+		-- The places and effects of the supports that must stay
+		local keep, kept = { }, { }
+		for _, ref in ipairs(args.keep or { }) do
+			local place = findGem(group, ref, "keep: ")
+			local gem = group.gemList[place]
+			local effect = gem.enabled and gem.gemData and gem.gemData.grantedEffect
+			if not (effect and effect.support) then
+				T.Fail("keep: %s is not one of the supports the skill has.", gem.nameSpec)
+			end
+			if not keep[place] then
+				keep[place] = true
+				t_insert(kept, { name = gem.nameSpec, effect = effect })
+			end
+		end
+		local avoid = { }
+		for _, name in ipairs(args.avoid or { }) do
+			t_insert(avoid, resolveGem(tab, name, "avoid").grantedEffect)
+		end
+		local function avoided(effect)
+			for _, other in ipairs(avoid) do
+				if T.SameCategory(effect, other) then
+					return true
+				end
+			end
+			return false
+		end
+		for _, support in ipairs(kept) do
+			if avoided(support.effect) then
+				T.Fail("%s is in both 'keep' and 'avoid' ('avoid' leaves out every tier of it).", support.name)
+			end
+		end
+		if args.count and #kept > args.count then
+			T.Fail("keep: %d supports must stay, more than the %d the set may have ('count').", #kept, args.count)
+		end
+		local options = { count = args.count, keep = keep, avoided = avoided, lineage = args.lineage, stat = rankStat(tab, args.stat) }
+		local skillSetId = tab.activeSkillSetId
+		return T.Defer(function(resolve)
+			local revision = build.outputRevision
+			local frameStart
+			local function breathe()
+				if GetTime() - frameStart >= SUPPORTS_FRAME_MS then
+					coroutine.yield()
+				end
+			end
+			local search = coroutine.create(function()
+				return bestSupports(build, groupIndex, options, breathe)
+			end)
+			return function()
+				-- The same cases as the ranking's
+				if main.mode ~= "BUILD" or build.skillsTab ~= tab or tab.activeSkillSetId ~= skillSetId
+					or not isValueInArray(tab.socketGroupList, group) or build.buildFlag or build.outputRevision ~= revision then
+					T.Fail("The build changed while the supports were tried; run it again.")
+				end
+				frameStart = GetTime()
+				-- Each turn is apart, from the stand-in's making on
+				local found = T.Apart(function()
+					local resumed, result = coroutine.resume(search)
+					if not resumed then
+						error(result, 0)
+					end
+					return result
+				end)
+				if coroutine.status(search) == "dead" then
+					T.Settle(resolve, function()
+						return found
+					end)
+				end
+			end
+		end, RANK_TIMEOUT_SECONDS)
+	end,
+}

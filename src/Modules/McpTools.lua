@@ -78,7 +78,7 @@ local INSTRUCTIONS = t_concat({
 	"To go back to an earlier state, open a safety copy with build_open; builds_list lists them in 'MCP safety copies/<the build's folder and name>/', or '.../(not saved yet)/<name>/' for a build without a file.",
 	"Never discard the user's unsaved work unless they agreed.",
 	"For the Configuration tab (enemy, buffs, conditions, configuration sets, custom modifiers), read it with config_get first and give config_set the var names it lists.",
-	"For skills and gems, read the Skills tab with skills_get first; skills_rank_supports answers after a few seconds, while the window keeps working.",
+	"For skills and gems, read the Skills tab with skills_get first; for the best supports of a skill use skills_best_supports (before skills_rank_supports).",
 	"For items, item sets and weapon sets, read the Items tab with items_get first; items_db_search finds uniques and rare templates, and sorting it by a stat answers after a few seconds, while the window keeps working.",
 	"For the passive tree (weapon set passives, attribute nodes, quest rewards and other passives with choices, the tree list), read it with tree_get first and find passives with tree_search; tree_node_power answers after some seconds, while the window keeps working.",
 	"For the best way to spend passive points use tree_plan (before tree_node_power).",
@@ -196,7 +196,7 @@ local PROMPTS = {
 				"4. Report its strengths and weaknesses, and every warning Path of Building shows. To explain where a number "
 					.. "comes from, read it with calcs_breakdown.",
 				"5. Look for the changes that would help most: tree_plan for the next passive points, tree_node_power for "
-					.. "single passives, skills_rank_supports for gems, items_db_search for uniques. Measure every change with "
+					.. "single passives, skills_best_supports for a skill's supports, items_db_search for uniques. Measure every change with "
 					.. "simulate before recommending it, and quote the numbers it returns; never estimate them. Never recommend what "
 					.. "stands under 'blocked', and try your suggestions together in one simulate.",
 				"6. Do not change the build unless the user asks. If they do, say what changed; nothing is saved until build_save.",

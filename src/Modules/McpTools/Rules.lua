@@ -461,8 +461,8 @@ function T.SameCategory(a, b)
 end
 
 --- How many more supports of each attribute the character can take: each needs 5 of its attribute, added up over the
---- whole character (KeywordPopups). replaced: a gem whose place frees up. Also what supports need of each already, by
---- "Str", "Dex" and "Int". nil when the character ignores attribute requirements.
+--- whole character (KeywordPopups). replaced: a list of gems whose places free up. Also what supports need of each
+--- already, by "Str", "Dex" and "Int". nil when the character ignores attribute requirements.
 function T.SupportRoom(build, replaced)
 	local env = build.calcsTab.mainEnv
 	if env.modDB:Flag(nil, "IgnoreAttributeRequirements") or env.modDB:Flag(nil, "OmniscienceRequirements") then
@@ -477,29 +477,34 @@ function T.SupportRoom(build, replaced)
 	if not row then
 		return nil
 	end
-	local freed
+	-- A support that goes gives its 5 back when it was counted
+	local freed = { 0, 0, 0 }
 	for _, group in ipairs(build.skillsTab.socketGroupList) do
-		if group.enabled and replaced and isValueInArray(group.gemList, replaced) then
-			freed = supportOf(replaced)
+		for _, gem in ipairs(group.enabled and replaced and group.gemList or { }) do
+			local effect = isValueInArray(replaced, gem) and supportOf(gem)
+			if effect and freed[effect.color] then
+				freed[effect.color] = freed[effect.color] + 5
+			end
 		end
 	end
 	local room, needed, output = { }, { }, build.calcsTab.mainOutput
 	for color, attribute in ipairs(ATTRIBUTES) do
-		needed[attribute.short] = row[attribute.short] - (freed and freed.color == color and 5 or 0)
+		needed[attribute.short] = row[attribute.short] - freed[color]
 		room[attribute.name] = m_max(0, m_floor(((output[attribute.short] or 0) - needed[attribute.short]) / 5))
 	end
 	return room, needed
 end
 
---- Why the game would not let a group take one more support, or one in place of the gem replaced: a function of a
---- candidate's gem data and the Spirit left unreserved with it that gives the reasons (nil: none) and, for a support, the
---- attribute it needs 5 of. Also the room (T.SupportRoom) and the names of the supports the group has, apart from the one
---- replaced.
+--- Why the game would not let a group take one more support, or others in place of the gems replaced (a list): a
+--- function of a candidate's gem data and the Spirit left unreserved with it that gives the reasons (nil: none) and, for
+--- a support, the attribute it needs 5 of. Also the room (T.SupportRoom) and the names of the supports the group has,
+--- apart from those replaced.
 function T.SupportRules(build, group, replaced)
+	replaced = replaced or { }
 	local room, needed = T.SupportRoom(build, replaced)
 	local supports, names, uses = { }, { }, { }
 	for _, gem in ipairs(group.gemList) do
-		local effect = gem ~= replaced and gem.enabled and gem.gemData and gem.gemData.grantedEffect
+		local effect = not isValueInArray(replaced, gem) and gem.enabled and gem.gemData and gem.gemData.grantedEffect
 		if effect and effect.support then
 			t_insert(supports, { name = gem.nameSpec, effect = effect })
 			t_insert(names, gem.nameSpec)
@@ -507,7 +512,7 @@ function T.SupportRules(build, group, replaced)
 	end
 	for _, other in ipairs(build.skillsTab.socketGroupList) do
 		for _, gem in ipairs(other.enabled and other.gemList or { }) do
-			if gem ~= replaced and gem.enabled and gem.gemData then
+			if not isValueInArray(replaced, gem) and gem.enabled and gem.gemData then
 				uses[gem.gemData.name] = (uses[gem.gemData.name] or 0) + 1
 			end
 		end

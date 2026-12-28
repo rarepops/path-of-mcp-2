@@ -303,6 +303,30 @@ describe("MCP rules", function()
 		assert.are.same({ strength = 11, dexterity = 5, intelligence = 37 }, T.SupportRoom(build))
 	end)
 
+	it("frees the place of every support it is told will go, and of none that was not counted", function()
+		loadBuildFromXML(GRIM_PILLARS, "Grim Pillars")
+		runCallback("OnFrame")
+		local spark = build.skillsTab.socketGroupList[2]
+		local supports, expected = { }, T.SupportRoom(build)
+		for place = 2, #spark.gemList do
+			local gem = spark.gemList[place]
+			local attribute = ({ "strength", "dexterity", "intelligence" })[gem.gemData.grantedEffect.color]
+			table.insert(supports, gem)
+			expected[attribute] = expected[attribute] + 1
+		end
+		assert.are.equals(5, #supports)
+		assert.are.same(expected, T.SupportRoom(build, supports))
+		assert.are.same(T.SupportRoom(build), T.SupportRoom(build, { }))
+		-- A candidate is judged as if those places were free: the gem the skill has is no longer in the way
+		assert.is_truthy((T.SupportRules(build, spark)(supports[1].gemData)))
+		assert.is_nil((T.SupportRules(build, spark, supports)(supports[1].gemData)))
+		-- A disabled support was not counted, so it frees nothing
+		spark.gemList[2].enabled = false
+		build.buildFlag = true
+		runCallback("OnFrame")
+		assert.are.same(T.SupportRoom(build), T.SupportRoom(build, { spark.gemList[2] }))
+	end)
+
 	it("tells what a change adds or makes worse from what was wrong before", function()
 		local before = { { key = "Spirit", size = 91, text = "Spirit -91" }, { key = "gem", size = 1, text = "one gem" } }
 		local after = { { key = "Spirit", size = 100, text = "Spirit -100" }, { key = "gem", size = 1, text = "one gem" },
