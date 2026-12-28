@@ -757,7 +757,8 @@ moves the fork's `master` and `beta` branches to that commit. Installs
 read `manifest.xml` and download changed files from `master`: every Save in **Options** sets the install's branch to
 `master`, or `beta` with *Opt-in to weekly beta test builds* ticked, so both must hold our release. Only the workflow
 moves them: never use *Sync fork* on them, or installs update to the official version and lose the server.
-`manifest.xml` on `path-of-mcp` stays as upstream has it. To bring in a new official version, merge it (its tag, or
-`upstream/master`) into `path-of-mcp`; Filipe Cavalcante's changes come in the same way, from `feature/mcp-server` in
-their repository. Merge, never rebase.
+`manifest.xml` on `path-of-mcp` stays as upstream has it.
+To bring in a new official version, merge it (its tag, or `upstream/master`) into `path-of-mcp`; Filipe Cavalcante's
+changes come in the same way, from `feature/mcp-server` in their repository. Merge, never rebase. The *MCP official
+version* workflow looks once a day whether there is one, and opens an issue for it, assigned to the maintainer.
 Lua changes need Path of Building restarted, and the client reconnected, to take effect.

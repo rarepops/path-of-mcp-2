@@ -1,0 +1,40 @@
+name: MCP official version
+# Looks once a day whether the official Path of Building has a version that is not merged here yet, and opens an issue for
+# it, once. The issue is assigned to the maintainer, so GitHub mails them. See "Releasing" in docs/mcp.md.
+on:
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  look:
+    if: github.repository == 'rarepops/path-of-mcp-2'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Compare the official version with ours
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OFFICIAL: PathOfBuildingCommunity/PathOfBuilding-PoE2
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          # manifest.xml on path-of-mcp stays as the official one, so it says which version is merged in
+          version() {
+            gh api "repos/$1/contents/manifest.xml?ref=$2" -H "Accept: application/vnd.github.raw" | grep -oP '<Version number="\K[^"]+'
+          }
+          official=$(version "$OFFICIAL" master)
+          ours=$(version "$GH_REPO" path-of-mcp)
+          echo "official $official, merged here $ours"
+          if [ "$(printf '%s\n' "$official" "$ours" | sort -V | tail -n 1)" = "$ours" ]; then
+            exit 0
+          fi
+          title="Official version $official is out"
+          known=$(gh issue list --state all --limit 500 --json title --jq '.[].title')
+          if grep -qxF "$title" <<< "$known"; then
+            echo "there is an issue for it already"
+            exit 0
+          fi
+          gh issue create --title "$title" --assignee "$OWNER" --body "Path of MCP 2 still stands on the official $ours. Merge the official \`master\` into \`path-of-mcp\` (merge, never rebase), run the specs and publish a release: see \"Releasing\" in \`docs/mcp.md\`. What is new in it: https://github.com/$OFFICIAL/releases"
